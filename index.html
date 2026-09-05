@@ -11183,11 +11183,29 @@ function TDAssemblyCheck({ data, teachers, user, isAr }) {
     var _a;
     const [date, setDate] = React.useState(new Date().toISOString().split('T')[0]);
     const [q, setQ] = React.useState('');
+    const [selGrades, setSelGrades] = React.useState(new Set());
     const ASSY_STATUSES = [
         { v: 'OnTime', label: { en: 'On Time', ar: 'حضور في الوقت' }, cls: 'bg', icon: '✅' },
         { v: 'Late', label: { en: 'Late', ar: 'متأخر' }, cls: 'bo', icon: '⏰' },
         { v: 'Absent', label: { en: 'Absent', ar: 'غائب' }, cls: 'br', icon: '🚫' },
     ];
+    const PHASES = [
+        { id:'primary', en:'Primary G4-6', ar:'ابتدائي ٤-٦', grades:['4','5','6'] },
+        { id:'lower',   en:'Lower Secondary G7-9', ar:'متوسط ٧-٩', grades:['7','8','9'] },
+        { id:'upper',   en:'Upper Secondary G10-12', ar:'ثانوي ١٠-١٢', grades:['10','11','12'] },
+    ];
+    const ALL_GRADES = ['4','5','6','7','8','9','10','11','12'];
+    const toggleGrade = g => setSelGrades(prev => { const n=new Set(prev); if(n.has(g)) n.delete(g); else n.add(g); return n; });
+    const togglePhase = p => {
+        setSelGrades(prev => {
+            const n=new Set(prev);
+            const allIn = p.grades.every(g=>n.has(g));
+            if(allIn) p.grades.forEach(g=>n.delete(g));
+            else p.grades.forEach(g=>n.add(g));
+            return n;
+        });
+    };
+    const tGrades = t => { const g = (t.grades && t.grades.length) ? t.grades : (t.grade ? [t.grade] : []); return g.map(x => String(x).replace(/^G/i,'')); };
     const day = ((_a = data.teacherAssemblyChecks) === null || _a === void 0 ? void 0 : _a[date]) || {};
     const mark = (tid, val) => {
         const cur = day[tid];
@@ -11198,13 +11216,21 @@ function TDAssemblyCheck({ data, teachers, user, isAr }) {
     };
     const markAll = (val) => {
         const upd = {};
-        teachers.forEach(t => { upd[`/btpro/teacherAssemblyChecks/${date}/${t.id}`] = val; });
+        shown.forEach(t => { upd[`/btpro/teacherAssemblyChecks/${date}/${t.id}`] = val; });
         db.ref('/').update(upd);
     };
-    const counts = ASSY_STATUSES.reduce((a, s) => { a[s.v] = Object.values(day).filter(v => v === s.v).length; return a; }, {});
-    const shown = q.trim() ? teachers.filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase())) : teachers;
+    const gradeFiltered = selGrades.size === 0 ? teachers : teachers.filter(t => { const g=tGrades(t); return g.length===0 || g.some(x=>selGrades.has(x)); });
+    const shown = q.trim() ? gradeFiltered.filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase())) : gradeFiltered;
+    const counts = ASSY_STATUSES.reduce((a, s) => { a[s.v] = shown.filter(t => day[t.id] === s.v).length; return a; }, {});
     return (React.createElement("div", null,
         React.createElement("div", { style: { fontSize: 12, color: '#64748b', marginBottom: 14 } }, isAr ? 'سجّل حضور الطابور الصباحي لكل معلم. الحالات: حضور في الوقت / متأخر / غائب.' : 'Record morning assembly attendance for each teacher.'),
+        React.createElement("div", { style: { display:'flex', gap:6, marginBottom:12, flexWrap:'wrap', alignItems:'center' } },
+            React.createElement("span", { style:{ fontSize:12, color:'#64748b', fontWeight:600, marginRight:4 } }, isAr?'تصفية:':'Filter:'),
+            PHASES.map(p => { const allIn=p.grades.every(g=>selGrades.has(g)); return React.createElement("button", { key:p.id, className:'btn bxs '+(allIn?'btnp':'btng'), style:{ fontSize:11, padding:'4px 10px' }, onClick:()=>togglePhase(p) }, isAr?p.ar:p.en); }),
+            React.createElement("span", { style:{ width:1, height:20, background:'#e2e8f0', margin:'0 4px' } }),
+            ALL_GRADES.map(g => React.createElement("button", { key:g, className:'btn bxs '+(selGrades.has(g)?'btnp':'btng'), style:{ fontSize:11, padding:'4px 8px', minWidth:36 }, onClick:()=>toggleGrade(g) }, 'G'+g)),
+            selGrades.size>0 && React.createElement("button", { className:'btn bxs btng', style:{ fontSize:11, padding:'4px 8px', color:'#dc2626' }, onClick:()=>setSelGrades(new Set()) }, isAr?'✕ مسح':'✕ Clear')
+        ),
         React.createElement("div", { style: { display: 'flex', gap: 12, marginBottom: 14, alignItems: 'flex-end', flexWrap: 'wrap' } },
             React.createElement("div", null,
                 React.createElement("label", { style: { display: 'block', marginBottom: 4 } }, isAr ? 'التاريخ' : 'Date'),
