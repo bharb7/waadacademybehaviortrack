@@ -11197,7 +11197,6 @@ function TeacherDuties({ data, sv, up, user, lang, L }) {
     const SUBS = [
         { id: 'duty', ic: '✅', lb: isAr ? 'المناوبة اليومية' : 'Duty Check' },
         { id: 'assembly', ic: '🏫', lb: isAr ? 'الطابور الصباحي' : 'Assembly Check' },
-        { id: 'schedule', ic: '🗓', lb: isAr ? 'الجدول والبحث' : 'Schedule & Locator' },
         { id: 'incidents', ic: '⚠️', lb: isAr ? 'الملاحظات' : 'Incidents' },
         { id: 'positives', ic: '🌟', lb: isAr ? 'الإيجابيات' : 'Positives' },
         { id: 'overview', ic: '🏆', lb: isAr ? 'نظرة عامة' : 'Overview' },
@@ -11495,6 +11494,56 @@ const AFTER_DISMISSAL = { Sun: 'M. Said', Mon: 'Rayan', Tue: 'Grade 6 Supervisor
 const FRONT_GATE = 'Mr. Alaa • Finger 5: Mr. Omar • Finger 4: Mr. M. Said';
 const BD_DAYS = ['Sun','Mon','Tue','Wed','Thu'];
 const BD_DAY_LABEL = d => ({Sun:'Sunday',Mon:'Monday',Tue:'Tuesday',Wed:'Wednesday',Thu:'Thursday'}[d]||d);
+
+function BreakDutiesPanel({isAr}) {
+  const [bdDay,setBdDay]=React.useState(BD_DAYS[0]);
+  const R=React.createElement;
+  return R('div',null,
+    R('div',{style:{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}},
+      BD_DAYS.map(d=>R('button',{key:d,className:'btn bsm '+(bdDay===d?'btnp':'btng'),onClick:()=>setBdDay(d)},BD_DAY_LABEL(d)))),
+    R('div',{className:'card',style:{marginBottom:12}},
+      R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10}},isAr?'⏰ جدول الحصص — '+BD_DAY_LABEL(bdDay):'⏰ Period Times — '+BD_DAY_LABEL(bdDay)),
+      R('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}},
+        R('div',null,
+          R('div',{style:{fontWeight:600,fontSize:12,color:'#1a73e8',marginBottom:6,padding:'4px 8px',background:'#eff6ff',borderRadius:6}},'G4-6 Primary'),
+          PERIODS_PRIMARY.map((p,i)=>R('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'4px 8px',borderRadius:5,marginBottom:2,background:p.isBreak?'#fef3c7':'#f8fafc',fontSize:12}},
+            R('span',{style:{fontWeight:p.isBreak?700:400,color:p.isBreak?'#92400e':'#1e293b'}},p.label),
+            R('span',{style:{color:'#64748b',fontFamily:'monospace',fontSize:11}},p.start+'–'+p.end)))),
+        R('div',null,
+          R('div',{style:{fontWeight:600,fontSize:12,color:'#7c3aed',marginBottom:6,padding:'4px 8px',background:'#faf5ff',borderRadius:6}},'G7-12 Secondary'),
+          PERIODS_SECONDARY.map((p,i)=>R('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'4px 8px',borderRadius:5,marginBottom:2,background:p.isBreak?'#fef3c7':'#f8fafc',fontSize:12}},
+            R('span',{style:{fontWeight:p.isBreak?700:400,color:p.isBreak?'#92400e':'#1e293b'}},p.label),
+            R('span',{style:{color:'#64748b',fontFamily:'monospace',fontSize:11}},p.start+'–'+p.end)))))),
+    R('div',{className:'card',style:{marginBottom:12}},
+      R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10,color:'#7c3aed'}},'☕ '+(isAr?'مناوبات الفسحة — صفوف 7-12':'Break Supervision — G7-12')+' ('+BD_DAY_LABEL(bdDay)+')'),
+      R('div',{style:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}},
+        [{key:'canteen',label:'🍽 Canteen',color:'#eff6ff',border:'#bfdbfe'},
+         {key:'corridor',label:'🚶 Corridor',color:'#f0fdf4',border:'#86efac'},
+         {key:'autorim',label:'🏟 Autorim',color:'#faf5ff',border:'#c4b5fd'}].map(zone=>{
+          const names=(SUPERVISION_G7_12[bdDay]||{})[zone.key]||[];
+          return R('div',{key:zone.key,style:{background:zone.color,border:'1.5px solid '+zone.border,borderRadius:10,padding:12}},
+            R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},zone.label),
+            names.length===0?R('div',{style:{fontSize:12,color:'#94a3b8'}},'—'):
+            names.map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n)));}))),
+    R('div',{className:'card',style:{marginBottom:12}},
+      R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10,color:'#1a73e8'}},'☕ '+(isAr?'مناوبات الفسحة — صفوف 4-6':'Break Supervision — G4-6')+' ('+BD_DAY_LABEL(bdDay)+')'),
+      R('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10}},
+        [{key:'atrium',label:'🏛 B1 Atrium',color:'#eff6ff',border:'#bfdbfe'},
+         {key:'canteen',label:'🍽 B2 Canteen',color:'#f0fdf4',border:'#86efac'}].map(zone=>{
+          const names=(SUPERVISION_G4_6[bdDay]||{})[zone.key]||[];
+          return R('div',{key:zone.key,style:{background:zone.color,border:'1.5px solid '+zone.border,borderRadius:10,padding:12}},
+            R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},zone.label),
+            names.map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n)));})),
+      R('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10,marginTop:10}},
+        R('div',{style:{background:'#fef3c7',border:'1.5px solid #fde68a',borderRadius:10,padding:12}},
+          R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},'🙏 Prayer Supervision'),
+          ((SUPERVISION_G4_6[bdDay]||{}).prayer||[]).map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n))),
+        R('div',{style:{background:'#fef2f2',border:'1.5px solid #fecaca',borderRadius:10,padding:12}},
+          R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},'🚪 Dismissal'),
+          R('div',{style:{fontSize:12,color:'#475569'}},(SUPERVISION_G4_6[bdDay]||{}).dismissal||'—'),
+          R('div',{style:{fontSize:11,color:'#94a3b8',marginTop:6,fontStyle:'italic'}},FRONT_GATE),
+          R('div',{style:{fontSize:12,fontWeight:600,marginTop:6,color:'#dc2626'}},'After: '+(AFTER_DISMISSAL[bdDay]||'—'))))));
+}
 
 function TDSchedule({ data, teachers, isAr }) {
     // ── Period time constants (now at module scope above) ──
@@ -13420,61 +13469,10 @@ const TeachersSchedulesSection = ({ currentUser, lang }) => {
       ),
 
       // Break Duties view (moved from Schedule & Locator)
-      view==='breakduties'&&R('div',{style:{padding:16}},
-        (()=>{
-          const [bdDay,setBdDay]=React.useState(BD_DAYS[0]);
-          return R('div',null,
-            R('div',{style:{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}},
-              BD_DAYS.map(d=>R('button',{key:d,className:'btn bsm '+(bdDay===d?'btnp':'btng'),onClick:()=>setBdDay(d)},BD_DAY_LABEL(d)))
-            ),
-            R('div',{className:'card',style:{marginBottom:12}},
-              R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10}},isAr?'⏰ جدول الحصص — '+BD_DAY_LABEL(bdDay):'⏰ Period Times — '+BD_DAY_LABEL(bdDay)),
-              R('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}},
-                R('div',null,
-                  R('div',{style:{fontWeight:600,fontSize:12,color:'#1a73e8',marginBottom:6,padding:'4px 8px',background:'#eff6ff',borderRadius:6}},'G4-6 Primary'),
-                  PERIODS_PRIMARY.map((p,i)=>R('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'4px 8px',borderRadius:5,marginBottom:2,background:p.isBreak?'#fef3c7':'#f8fafc',fontSize:12}},
-                    R('span',{style:{fontWeight:p.isBreak?700:400,color:p.isBreak?'#92400e':'#1e293b'}},p.label),
-                    R('span',{style:{color:'#64748b',fontFamily:'monospace',fontSize:11}},p.start+'–'+p.end)))),
-                R('div',null,
-                  R('div',{style:{fontWeight:600,fontSize:12,color:'#7c3aed',marginBottom:6,padding:'4px 8px',background:'#faf5ff',borderRadius:6}},'G7-12 Secondary'),
-                  PERIODS_SECONDARY.map((p,i)=>R('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'4px 8px',borderRadius:5,marginBottom:2,background:p.isBreak?'#fef3c7':'#f8fafc',fontSize:12}},
-                    R('span',{style:{fontWeight:p.isBreak?700:400,color:p.isBreak?'#92400e':'#1e293b'}},p.label),
-                    R('span',{style:{color:'#64748b',fontFamily:'monospace',fontSize:11}},p.start+'–'+p.end)))))),
-            R('div',{className:'card',style:{marginBottom:12}},
-              R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10,color:'#7c3aed'}},'☕ '+(isAr?'مناوبات الفسحة — صفوف 7-12':'Break Supervision — G7-12')+' ('+BD_DAY_LABEL(bdDay)+')'),
-              R('div',{style:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}},
-                [{key:'canteen',label:'🍽 Canteen',color:'#eff6ff',border:'#bfdbfe'},
-                 {key:'corridor',label:'🚶 Corridor',color:'#f0fdf4',border:'#86efac'},
-                 {key:'autorim',label:'🏟 Autorim',color:'#faf5ff',border:'#c4b5fd'}].map(zone=>{
-                  const names=(SUPERVISION_G7_12[bdDay]||{})[zone.key]||[];
-                  return R('div',{key:zone.key,style:{background:zone.color,border:'1.5px solid '+zone.border,borderRadius:10,padding:12}},
-                    R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},zone.label),
-                    names.length===0?R('div',{style:{fontSize:12,color:'#94a3b8'}},'—'):
-                    names.map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n)));}))),
-            R('div',{className:'card',style:{marginBottom:12}},
-              R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10,color:'#1a73e8'}},'☕ '+(isAr?'مناوبات الفسحة — صفوف 4-6':'Break Supervision — G4-6')+' ('+BD_DAY_LABEL(bdDay)+')'),
-              R('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10}},
-                [{key:'atrium',label:'🏛 B1 Atrium',color:'#eff6ff',border:'#bfdbfe'},
-                 {key:'canteen',label:'🍽 B2 Canteen',color:'#f0fdf4',border:'#86efac'}].map(zone=>{
-                  const names=(SUPERVISION_G4_6[bdDay]||{})[zone.key]||[];
-                  return R('div',{key:zone.key,style:{background:zone.color,border:'1.5px solid '+zone.border,borderRadius:10,padding:12}},
-                    R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},zone.label),
-                    names.map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n)));})),
-              R('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10,marginTop:10}},
-                R('div',{style:{background:'#fef3c7',border:'1.5px solid #fde68a',borderRadius:10,padding:12}},
-                  R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},'🙏 Prayer Supervision'),
-                  ((SUPERVISION_G4_6[bdDay]||{}).prayer||[]).map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n))),
-                R('div',{style:{background:'#fef2f2',border:'1.5px solid #fecaca',borderRadius:10,padding:12}},
-                  R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},'🚪 Dismissal'),
-                  R('div',{style:{fontSize:12,color:'#475569'}},(SUPERVISION_G4_6[bdDay]||{}).dismissal||'—'),
-                  R('div',{style:{fontSize:11,color:'#94a3b8',marginTop:6,fontStyle:'italic'}},FRONT_GATE),
-                  R('div',{style:{fontSize:12,fontWeight:600,marginTop:6,color:'#dc2626'}},'After: '+(AFTER_DISMISSAL[bdDay]||'—')))))
-          );
-        })()
-      ),
+      view==='breakduties'&&R(BreakDutiesPanel,{isAr:isAr}),
 
       // Empty states
-      !selected&&view!=='locator'&&entries.length===0&&R('div',{style:{textAlign:'center',padding:'50px 20px',color:'#94a3b8'}},
+      !selected&&view!=='locator'&&view!=='breakduties'&&entries.length===0&&R('div',{style:{textAlign:'center',padding:'50px 20px',color:'#94a3b8'}},
         R('div',{style:{fontSize:52,marginBottom:12}},'📅'),
         R('h3',{style:{color:'#64748b',marginBottom:6}},isAr?'لم يتم استيراد جداول بعد':'No schedules imported yet'),
         R('p',{style:{fontSize:13,maxWidth:380,margin:'0 auto 14px'}},isAr?'استخدم زر "استيراد PDF" أعلاه لاستيراد جداول المعلمين أو الفصول.':'Import your schedule PDFs using the buttons above. Both teacher-view and class-view PDFs are supported.'),
