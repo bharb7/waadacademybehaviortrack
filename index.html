@@ -4902,6 +4902,13 @@ function Dashboard({ data, houses, clsCols, lang, L, setTab, user }) {
     const ccOverallCount = ccOverallVals.reduce((a, x) => a + x.count, 0);
     const ccOverallAvg = ccOverallCount ? Math.round(ccOverallSum / ccOverallCount) : null;
     const critBreakdown = Object.entries(critCC).map(([cId, x]) => ({ id: cId, label: CC_CRIT_LABELS[cId] || { en: cId, ar: cId, icon: '•' }, avg: x.count ? Math.round(x.sum / x.count) : null, count: x.count })).sort((a, b) => { var _a, _b; return ((_a = a.avg) !== null && _a !== void 0 ? _a : 999) - ((_b = b.avg) !== null && _b !== void 0 ? _b : 999); });
+    // ── Assembly Check stats for dashboard ──
+    const assyAll = data.teacherAssemblyChecks || {};
+    const assyToday = assyAll[new Date().toISOString().split('T')[0]] || {};
+    const assyOnTime = Object.values(assyToday).filter(v => v === 'OnTime').length;
+    const assyLate = Object.values(assyToday).filter(v => v === 'Late').length;
+    const assyAbsent = Object.values(assyToday).filter(v => v === 'Absent').length;
+    const assyTotal = assyOnTime + assyLate + assyAbsent;
     // ── Teacher Commitment pulse: duty punctuality + incident/positive counts, rolled up in the selected range ──
     const teachers = Object.values(data.teachers || {});
     const tDutyAll = data.teacherDutyChecks || {};
@@ -5552,6 +5559,24 @@ function Dashboard({ data, houses, clsCols, lang, L, setTab, user }) {
                         tardyConcerns.length === 0 && absenceConcerns.length === 0 && React.createElement("div", { style: { fontSize: 12, color: '#94a3b8' } }, isAr ? 'لا توجد حالات بلغت الحد الأسبوعي في هذه الفترة ✓' : 'No students hit the weekly threshold in this range ✓'),
                         React.createElement("div", { style: { fontSize: 10, color: '#94a3b8', marginTop: 10, lineHeight: 1.5 } }, isAr ? 'العلامة الحمراء تظهر عند تأخر ٣+ مرات في أسبوع واحد، أو غياب ٢+ مرات في أسبوع واحد.' : 'Red flag appears when a student is late 3+ times in a single week, or absent 2+ times in a single week.')))))),
         React.createElement("div", { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 14, marginBottom: 18 } },
+            React.createElement("div", { className: "card", style: { borderTop: '4px solid #0d9488' } },
+                React.createElement("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 } },
+                    React.createElement("strong", { style: { fontSize: 13 } },
+                        "\uD83C\uDFEB ",
+                        isAr ? 'الطابور الصباحي — اليوم' : 'Assembly Check — Today'),
+                    React.createElement("button", { className: "btn bxs btng noprint", onClick: () => setTab && setTab('teacherduties') }, isAr ? 'فتح ↗' : 'Open ↗')),
+                assyTotal === 0
+                    ? React.createElement("div", { style: { fontSize: 11, color: '#64748b' } }, isAr ? 'لم يتم تسجيل بيانات اليوم' : 'No assembly data recorded today')
+                    : React.createElement("div", { style: { display: 'flex', gap: 16, justifyContent: 'center' } },
+                        React.createElement("div", { style: { textAlign: 'center' } },
+                            React.createElement("div", { style: { fontSize: 24, fontWeight: 700, color: '#16a34a' } }, assyOnTime),
+                            React.createElement("div", { style: { fontSize: 10, color: '#64748b' } }, "\u2705 ", isAr ? 'في الوقت' : 'On Time')),
+                        React.createElement("div", { style: { textAlign: 'center' } },
+                            React.createElement("div", { style: { fontSize: 24, fontWeight: 700, color: '#f59e0b' } }, assyLate),
+                            React.createElement("div", { style: { fontSize: 10, color: '#64748b' } }, "\u23F0 ", isAr ? 'متأخر' : 'Late')),
+                        React.createElement("div", { style: { textAlign: 'center' } },
+                            React.createElement("div", { style: { fontSize: 24, fontWeight: 700, color: '#dc2626' } }, assyAbsent),
+                            React.createElement("div", { style: { fontSize: 10, color: '#64748b' } }, "\uD83D\uDEAB ", isAr ? 'غائب' : 'Absent')))),
             React.createElement("div", { className: "card", style: { borderTop: '4px solid #7c3aed' } },
                 React.createElement("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 } },
                     React.createElement("strong", { style: { fontSize: 13 } },
@@ -8264,12 +8289,21 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
     const [grade, setGrade] = React.useState('all');
     const [cls, setCls] = React.useState('all');
     const [stuSearch, setStuSearch] = React.useState('');
+    const [statusFilter, setStatusFilter] = React.useState(new Set());
+    const ATT_STATUSES = [
+        {v:'Late',en:'Late',ar:'متأخر'},
+        {v:'Absent-Medical',en:'Absent (Medical)',ar:'غياب (طبي)'},
+        {v:'Absent-Excused',en:'Absent (Excused)',ar:'غياب (بعذر)'},
+        {v:'Absent-Unexcused',en:'Absent (Unexcused)',ar:'غياب (بدون عذر)'},
+    ];
+    const toggleStatus = v => setStatusFilter(prev => { const n=new Set(prev); if(n.has(v)) n.delete(v); else n.add(v); return n; });
     const allStudents = Object.values(data.students || {}).sort((a, b) => a.name.localeCompare(b.name));
     const filteredByGradeCls = allStudents.filter(s => (grade === 'all' || s.grade === parseInt(grade)) && (cls === 'all' || s.classColor === cls));
-    const students = stuSearch.trim() ? filteredByGradeCls.filter(s => s.name.toLowerCase().includes(stuSearch.trim().toLowerCase())) : filteredByGradeCls;
+    const afterSearch = stuSearch.trim() ? filteredByGradeCls.filter(s => s.name.toLowerCase().includes(stuSearch.trim().toLowerCase())) : filteredByGradeCls;
     // For "All" mode we index attendance by each student's own key
     const getAtt = (s) => { var _a; const k = `${date}_G${s.grade}_${s.classColor}`; return (((_a = data.attendance) === null || _a === void 0 ? void 0 : _a[k]) || {})[s.id]; };
     const getUni = (s) => { var _a; const k = `${date}_G${s.grade}_${s.classColor}`; return (((_a = data.uniformChecks) === null || _a === void 0 ? void 0 : _a[k]) || {})[s.id]; };
+    const students = statusFilter.size === 0 ? afterSearch : afterSearch.filter(s => statusFilter.has(normAtt(getAtt(s))));
     const key = grade !== 'all' && cls !== 'all' ? `${date}_G${grade}_${cls}` : null;
     const att = key ? ((_a = data.attendance) === null || _a === void 0 ? void 0 : _a[key]) || {} : {};
     const uni = key ? ((_b = data.uniformChecks) === null || _b === void 0 ? void 0 : _b[key]) || {} : {};
@@ -8356,7 +8390,7 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                     "\uD83D\uDC55 ",
                     isAr ? 'الكل بالزي' : 'All In Uniform'),
                 React.createElement(ExportBtn, { user: user, data: data, isAr: isAr, className: "btn btng noprint", onClick: () => {
-                        const rows = students.map((s, i) => ({ [isAr ? '#' : '#']: i + 1, [isAr ? 'الاسم' : 'Name']: s.name, [isAr ? 'رقم الطالب' : 'Student ID']: s.studentId || '', [isAr ? 'الحالة' : 'Status']: normAtt(att[s.id]) || '', [isAr ? 'الزي' : 'Uniform']: uni[s.id] === 'ok' ? (isAr ? 'ملتزم' : 'In Uniform') : uni[s.id] === 'no' ? (isAr ? 'غير ملتزم' : 'No Uniform') : '' }));
+                        const rows = students.map((s, i) => ({ [isAr ? '#' : '#']: i + 1, [isAr ? 'الاسم' : 'Name']: s.name, [isAr ? 'رقم الطالب' : 'Student ID']: s.studentId || '', [isAr ? 'الحالة' : 'Status']: normAtt(getAtt(s)) || '', [isAr ? 'الزي' : 'Uniform']: getUni(s) === 'ok' ? (isAr ? 'ملتزم' : 'In Uniform') : getUni(s) === 'no' ? (isAr ? 'غير ملتزم' : 'No Uniform') : '' }));
                         const ws = XLSX.utils.json_to_sheet(rows);
                         const wb = XLSX.utils.book_new();
                         XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
@@ -8364,6 +8398,10 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                     } }),
                 React.createElement(PrintBtn, { user: user, data: data, label: L("print"), className: "btn btng noprint" }))),
         React.createElement("div", { className: "card" },
+            React.createElement("div", { style:{ display:'flex', gap:6, marginBottom:10, flexWrap:'wrap', alignItems:'center' } },
+                React.createElement("span", { style:{ fontSize:12, color:'#64748b', fontWeight:600 } }, isAr?'تصفية بالحالة:':'Filter by Status:'),
+                ATT_STATUSES.map(st => React.createElement("button", { key:st.v, className:'btn bxs '+(statusFilter.has(st.v)?'btnp':'btng'), style:{ fontSize:11, padding:'4px 10px' }, onClick:()=>toggleStatus(st.v) }, isAr?st.ar:st.en)),
+                statusFilter.size>0 && React.createElement("button", { className:'btn bxs btng', style:{ fontSize:11, padding:'4px 8px', color:'#dc2626' }, onClick:()=>setStatusFilter(new Set()) }, isAr?'✕ مسح':'✕ Clear')),
             React.createElement("div", { style: { fontSize: 13, color: '#64748b', marginBottom: 2 } },
                 grade === 'all' ? 'All Grades' : ('Grade ' + grade),
                 " ",
@@ -9985,7 +10023,7 @@ function PermissionsPanel({ data, user, isAr, ROLES }) {
                         return null;
                     return (React.createElement("div", { key: sec, style: { marginBottom: 12 } },
                         React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 6 } }, SEC_LBL[sec] || sec),
-                        React.createElement("div", { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } }, items.map(d => (React.createElement("label", { key: d.id, style: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', border: '1px solid #e2e8f0', borderRadius: 8, cursor: 'pointer', background: isTabOnForStaff(d.id) ? '#f0fdf4' : '#fef2f2' } },
+                        React.createElement("div", { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 8 } }, items.map(d => (React.createElement("label", { key: d.id, style: { display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 8, cursor: 'pointer', background: isTabOnForStaff(d.id) ? '#f0fdf4' : '#fef2f2', fontSize: 13, lineHeight: 1.3, minHeight: 42 } },
                             React.createElement("input", { type: "checkbox", checked: isTabOnForStaff(d.id), onChange: e => setStaffTabPerm(d.id, e.target.checked) }),
                             React.createElement("span", { style: { fontSize: 13 } },
                                 d.ic,
@@ -11178,34 +11216,31 @@ function TeacherDuties({ data, sv, up, user, lang, L }) {
         sub === 'overview' && React.createElement(TDOverview, { data: data, teachers: teachers, isAr: isAr, user: user }),
         sub === 'bookhw' && React.createElement(TDBookHWCheck, { data: data, teachers: teachers, user: user, isAr: isAr })));
 }
+// Helper: filter out teacher names from subjects array (co-teacher abbreviations like "A. Saleh")
+function cleanSubjects(t) {
+    const raw = (t.subjects && t.subjects.length) ? t.subjects : (t.subject ? [t.subject] : []);
+    return raw.filter(s => {
+        if (!s || typeof s !== 'string') return false;
+        const tr = s.trim();
+        // Filter out abbreviated teacher names: "A. Saleh", "I. Alqurashi", "M. Korkomaz"
+        if (/^[A-Z]\.\s*[A-Z][a-z]/.test(tr)) return false;
+        // Filter out "G.P" style (Global Perspectives abbreviation is OK, but "G. Ibrahim" is not)
+        if (/^[A-Z]\.\s+[A-Z][a-z]{2,}/.test(tr)) return false;
+        // Filter standalone single-letter-dot patterns
+        if (/^[A-Z]\.$/.test(tr)) return false;
+        return true;
+    }).join(', ') || '—';
+}
 // ══════════════════ Assembly Check (morning assembly attendance) ══════════════════
 function TDAssemblyCheck({ data, teachers, user, isAr }) {
     var _a;
     const [date, setDate] = React.useState(new Date().toISOString().split('T')[0]);
     const [q, setQ] = React.useState('');
-    const [selGrades, setSelGrades] = React.useState(new Set());
     const ASSY_STATUSES = [
         { v: 'OnTime', label: { en: 'On Time', ar: 'حضور في الوقت' }, cls: 'bg', icon: '✅' },
         { v: 'Late', label: { en: 'Late', ar: 'متأخر' }, cls: 'bo', icon: '⏰' },
         { v: 'Absent', label: { en: 'Absent', ar: 'غائب' }, cls: 'br', icon: '🚫' },
     ];
-    const PHASES = [
-        { id:'primary', en:'Primary G4-6', ar:'ابتدائي ٤-٦', grades:['4','5','6'] },
-        { id:'lower',   en:'Lower Secondary G7-9', ar:'متوسط ٧-٩', grades:['7','8','9'] },
-        { id:'upper',   en:'Upper Secondary G10-12', ar:'ثانوي ١٠-١٢', grades:['10','11','12'] },
-    ];
-    const ALL_GRADES = ['4','5','6','7','8','9','10','11','12'];
-    const toggleGrade = g => setSelGrades(prev => { const n=new Set(prev); if(n.has(g)) n.delete(g); else n.add(g); return n; });
-    const togglePhase = p => {
-        setSelGrades(prev => {
-            const n=new Set(prev);
-            const allIn = p.grades.every(g=>n.has(g));
-            if(allIn) p.grades.forEach(g=>n.delete(g));
-            else p.grades.forEach(g=>n.add(g));
-            return n;
-        });
-    };
-    const tGrades = t => { const g = (t.grades && t.grades.length) ? t.grades : (t.grade ? [t.grade] : []); return g.map(x => String(x).replace(/^G/i,'')); };
     const day = ((_a = data.teacherAssemblyChecks) === null || _a === void 0 ? void 0 : _a[date]) || {};
     const mark = (tid, val) => {
         const cur = day[tid];
@@ -11216,21 +11251,13 @@ function TDAssemblyCheck({ data, teachers, user, isAr }) {
     };
     const markAll = (val) => {
         const upd = {};
-        shown.forEach(t => { upd[`/btpro/teacherAssemblyChecks/${date}/${t.id}`] = val; });
+        teachers.forEach(t => { upd[`/btpro/teacherAssemblyChecks/${date}/${t.id}`] = val; });
         db.ref('/').update(upd);
     };
-    const gradeFiltered = selGrades.size === 0 ? teachers : teachers.filter(t => { const g=tGrades(t); return g.length===0 || g.some(x=>selGrades.has(x)); });
-    const shown = q.trim() ? gradeFiltered.filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase())) : gradeFiltered;
-    const counts = ASSY_STATUSES.reduce((a, s) => { a[s.v] = shown.filter(t => day[t.id] === s.v).length; return a; }, {});
+    const counts = ASSY_STATUSES.reduce((a, s) => { a[s.v] = Object.values(day).filter(v => v === s.v).length; return a; }, {});
+    const shown = q.trim() ? teachers.filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase())) : teachers;
     return (React.createElement("div", null,
         React.createElement("div", { style: { fontSize: 12, color: '#64748b', marginBottom: 14 } }, isAr ? 'سجّل حضور الطابور الصباحي لكل معلم. الحالات: حضور في الوقت / متأخر / غائب.' : 'Record morning assembly attendance for each teacher.'),
-        React.createElement("div", { style: { display:'flex', gap:6, marginBottom:12, flexWrap:'wrap', alignItems:'center' } },
-            React.createElement("span", { style:{ fontSize:12, color:'#64748b', fontWeight:600, marginRight:4 } }, isAr?'تصفية:':'Filter:'),
-            PHASES.map(p => { const allIn=p.grades.every(g=>selGrades.has(g)); return React.createElement("button", { key:p.id, className:'btn bxs '+(allIn?'btnp':'btng'), style:{ fontSize:11, padding:'4px 10px' }, onClick:()=>togglePhase(p) }, isAr?p.ar:p.en); }),
-            React.createElement("span", { style:{ width:1, height:20, background:'#e2e8f0', margin:'0 4px' } }),
-            ALL_GRADES.map(g => React.createElement("button", { key:g, className:'btn bxs '+(selGrades.has(g)?'btnp':'btng'), style:{ fontSize:11, padding:'4px 8px', minWidth:36 }, onClick:()=>toggleGrade(g) }, 'G'+g)),
-            selGrades.size>0 && React.createElement("button", { className:'btn bxs btng', style:{ fontSize:11, padding:'4px 8px', color:'#dc2626' }, onClick:()=>setSelGrades(new Set()) }, isAr?'✕ مسح':'✕ Clear')
-        ),
         React.createElement("div", { style: { display: 'flex', gap: 12, marginBottom: 14, alignItems: 'flex-end', flexWrap: 'wrap' } },
             React.createElement("div", null,
                 React.createElement("label", { style: { display: 'block', marginBottom: 4 } }, isAr ? 'التاريخ' : 'Date'),
@@ -11243,7 +11270,7 @@ function TDAssemblyCheck({ data, teachers, user, isAr }) {
                 " ",
                 isAr ? 'الكل' : ('All ' + (s.label.en)))))),
             React.createElement(ExportBtn, { user: user, data: data, isAr: isAr, className: "btn btng bxs noprint", onClick: () => {
-                    const rows = teachers.map(t => { var _a, _b; const s = ASSY_STATUSES.find(x => x.v === day[t.id]); return { Teacher: t.name, Grade: (((_a = t.grades) === null || _a === void 0 ? void 0 : _a.length) ? t.grades : (t.grade ? [t.grade] : [])).map(g => 'G' + g).join(', ') || '—', Subject: (((_b = t.subjects) === null || _b === void 0 ? void 0 : _b.length) ? t.subjects : (t.subject ? [t.subject] : [])).join(', ') || '—', Status: s ? (isAr ? s.label.ar : s.label.en) : '—' }; });
+                    const rows = teachers.map(t => { var _a, _b; const s = ASSY_STATUSES.find(x => x.v === day[t.id]); return { Teacher: t.name, Grade: (((_a = t.grades) === null || _a === void 0 ? void 0 : _a.length) ? t.grades : (t.grade ? [t.grade] : [])).map(g => 'G' + g).join(', ') || '—', Subject: cleanSubjects(t), Status: s ? (isAr ? s.label.ar : s.label.en) : '—' }; });
                     const ws = XLSX.utils.json_to_sheet(rows);
                     const wb = XLSX.utils.book_new();
                     XLSX.utils.book_append_sheet(wb, ws, 'Assembly');
@@ -11271,7 +11298,7 @@ function TDAssemblyCheck({ data, teachers, user, isAr }) {
                         return (React.createElement("tr", { key: t.id },
                             React.createElement("td", { style: { fontWeight: 600 } }, t.name),
                             React.createElement("td", { style: { fontSize: 12 } }, (((_a = t.grades) === null || _a === void 0 ? void 0 : _a.length) ? t.grades : (t.grade ? [t.grade] : [])).map(g => 'G' + g).join(', ') || '—'),
-                            React.createElement("td", { style: { fontSize: 12 } }, (((_b = t.subjects) === null || _b === void 0 ? void 0 : _b.length) ? t.subjects : (t.subject ? [t.subject] : [])).join(', ') || '—'),
+                            React.createElement("td", { style: { fontSize: 12 } }, cleanSubjects(t)),
                             React.createElement("td", null,
                                 React.createElement("div", { style: { display: 'flex', gap: 5 } }, ASSY_STATUSES.map(s => (React.createElement("button", { key: s.v, className: `btn bxs ${cur === s.v ? 'btnp' : 'btng'}`, style: { fontWeight: cur === s.v ? 700 : 400 }, onClick: () => mark(t.id, s.v) },
                                     s.icon,
@@ -11286,53 +11313,88 @@ function TDDutyCheck({ data, teachers, user, isAr }) {
     const [date, setDate] = React.useState(new Date().toISOString().split('T')[0]);
     const [q, setQ] = React.useState('');
     const [manage, setManage] = React.useState(false);
+    const [selGrades, setSelGrades] = React.useState(new Set());
     const canManage = isManagerRole(user === null || user === void 0 ? void 0 : user.role);
     const dutyList = getTypeList(data, 'dutyStatuses', DUTY_STATUSES);
     const day = ((_a = data.teacherDutyChecks) === null || _a === void 0 ? void 0 : _a[date]) || {};
-    // Statuses are now multiple, independent flags per teacher per day (not one exclusive state) — click a flag again to remove just that one.
+
+    const PHASES = [
+        { id:'primary', en:'Primary G4-6', ar:'ابتدائي ٤-٦', grades:['4','5','6'] },
+        { id:'lower',   en:'Lower Secondary G7-9', ar:'متوسط ٧-٩', grades:['7','8','9'] },
+        { id:'upper',   en:'Upper Secondary G10-12', ar:'ثانوي ١٠-١٢', grades:['10','11','12'] },
+    ];
+    const ALL_GRADES = ['4','5','6','7','8','9','10','11','12'];
+    const toggleGrade = g => setSelGrades(prev => { const n=new Set(prev); if(n.has(g)) n.delete(g); else n.add(g); return n; });
+    const togglePhase = p => {
+        setSelGrades(prev => {
+            const n=new Set(prev);
+            const allIn = p.grades.every(g=>n.has(g));
+            if(allIn) p.grades.forEach(g=>n.delete(g));
+            else p.grades.forEach(g=>n.add(g));
+            return n;
+        });
+    };
+    const tGrades = t => { const g = (t.grades && t.grades.length) ? t.grades : (t.grade ? [t.grade] : []); return g.map(x => String(x).replace(/^G/i,'')); };
+
     const mark = (tid, status) => {
         const cur = normDuty(day[tid]).statuses;
         const next = cur.includes(status) ? cur.filter(s => s !== status) : [...cur, status];
         db.ref(`/btpro/teacherDutyChecks/${date}/${tid}/statuses`).set(next.length ? next : null);
     };
     const setNote = (tid, val) => { db.ref(`/btpro/teacherDutyChecks/${date}/${tid}/note`).set(val); };
-    const setTime = (tid, val) => { db.ref(`/btpro/teacherDutyChecks/${date}/${tid}/time`).set(val || null); };
-    // Bulk "All <status>" ADDS that flag to every teacher's existing statuses (doesn't clobber other flags they already have) — consistent with the per-row toggle being additive/multi-select.
-    const markAllStatus = (status) => {
+
+    const gradeFiltered = selGrades.size === 0 ? teachers : teachers.filter(t => { const g=tGrades(t); return g.length===0 || g.some(x=>selGrades.has(x)); });
+    const shownTeachers = q.trim() ? gradeFiltered.filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase())) : gradeFiltered;
+
+    // Mark All On Time: sets ToSchoolOnTime for all visible teachers
+    const markAllOnTime = () => {
         const upd = {};
-        teachers.forEach(t => {
+        shownTeachers.forEach(t => {
             const cur = normDuty(day[t.id]).statuses;
-            if (!cur.includes(status))
-                upd[`/btpro/teacherDutyChecks/${date}/${t.id}/statuses`] = [...cur, status];
+            if (!cur.includes('ToSchoolOnTime'))
+                upd[`/btpro/teacherDutyChecks/${date}/${t.id}/statuses`] = [...cur.filter(s=>!s.startsWith('ToSchool')), 'ToSchoolOnTime'];
         });
-        if (Object.keys(upd).length)
-            db.ref('/').update(upd);
+        if (Object.keys(upd).length) db.ref('/').update(upd);
     };
-    // Reset just ONE status across every teacher for the day, leaving any other flags they have untouched.
-    const resetStatus = (status, label) => {
-        if (!window.confirm(isAr ? `مسح حالة "${label}" لكل المعلمين بتاريخ ${date}؟` : `Clear "${label}" from every teacher for ${date}?`))
-            return;
-        const upd = {};
-        teachers.forEach(t => {
-            const cur = normDuty(day[t.id]).statuses;
-            if (cur.includes(status)) {
-                const next = cur.filter(s => s !== status);
-                upd[`/btpro/teacherDutyChecks/${date}/${t.id}/statuses`] = next.length ? next : null;
-            }
-        });
-        if (Object.keys(upd).length)
-            db.ref('/').update(upd);
-    };
+
     const resetAll = () => {
-        if (!window.confirm(isAr ? `مسح كل حالات المناوبة بتاريخ ${date}؟ لن يتم حذف الملاحظات.` : `Clear all duty statuses for ${date}? Notes will be kept.`))
+        if (!window.confirm(isAr ? 'مسح كل حالات المناوبة بتاريخ ' + date + '؟' : 'Clear all duty statuses for ' + date + '?'))
             return;
         const upd = {};
         teachers.forEach(t => { upd[`/btpro/teacherDutyChecks/${date}/${t.id}/statuses`] = null; });
         db.ref('/').update(upd);
     };
-    const counts = dutyList.reduce((a, s) => { a[s.v] = Object.values(day).filter(v => normDuty(v).statuses.includes(s.v)).length; return a; }, {});
-    const shownTeachers = q.trim() ? teachers.filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase())) : teachers;
+
+    // Column definitions: To School (new 1st col), Class, Meeting, Event
+    const COLS = [
+        { col:'school', lbl:isAr?'الحضور للمدرسة':'To School', stuses:[
+            {v:'ToSchoolOnTime',lb:isAr?'في الوقت':'On Time',cls:'bg',ic:'✅'},
+            {v:'ToSchoolLate',lb:isAr?'متأخر':'Late',cls:'bo',ic:'⏰'},
+            {v:'ToSchoolAbsent',lb:isAr?'غائب':'Absent',cls:'br',ic:'🚫'}]},
+        { col:'class', lbl:isAr?'الفصل':'Class', stuses:[
+            {v:'ClassOnTime',lb:isAr?'في الوقت':'On Time',cls:'bg',ic:'✅'},
+            {v:'ClassLate',lb:isAr?'متأخر':'Late',cls:'bo',ic:'⏰'},
+            {v:'ClassAbsent',lb:isAr?'غائب':'Absent',cls:'br',ic:'🚫'}]},
+        { col:'meeting', lbl:isAr?'الاجتماع':'Meeting', stuses:[
+            {v:'MeetingOnTime',lb:isAr?'في الوقت':'On Time',cls:'bg',ic:'✅'},
+            {v:'MeetingLate',lb:isAr?'متأخر':'Late',cls:'bo',ic:'⏰'},
+            {v:'MeetingAbsent',lb:isAr?'غائب':'Absent',cls:'br',ic:'🚫'}]},
+        { col:'event', lbl:isAr?'الفعالية':'Event', stuses:[
+            {v:'EventOnTime',lb:isAr?'في الوقت':'On Time',cls:'bg',ic:'✅'},
+            {v:'EventLate',lb:isAr?'متأخر':'Late',cls:'bo',ic:'⏰'},
+            {v:'EventAbsent',lb:isAr?'غائب':'Absent',cls:'br',ic:'🚫'}]}
+    ];
+
     return (React.createElement("div", null,
+        // Grade filters
+        React.createElement("div", { style: { display:'flex', gap:6, marginBottom:12, flexWrap:'wrap', alignItems:'center' } },
+            React.createElement("span", { style:{ fontSize:12, color:'#64748b', fontWeight:600, marginRight:4 } }, isAr?'تصفية:':'Filter:'),
+            PHASES.map(p => { const allIn=p.grades.every(g=>selGrades.has(g)); return React.createElement("button", { key:p.id, className:'btn bxs '+(allIn?'btnp':'btng'), style:{ fontSize:11, padding:'4px 10px' }, onClick:()=>togglePhase(p) }, isAr?p.ar:p.en); }),
+            React.createElement("span", { style:{ width:1, height:20, background:'#e2e8f0', margin:'0 4px' } }),
+            ALL_GRADES.map(g => React.createElement("button", { key:g, className:'btn bxs '+(selGrades.has(g)?'btnp':'btng'), style:{ fontSize:11, padding:'4px 8px', minWidth:36 }, onClick:()=>toggleGrade(g) }, 'G'+g)),
+            selGrades.size>0 && React.createElement("button", { className:'btn bxs btng', style:{ fontSize:11, padding:'4px 8px', color:'#dc2626' }, onClick:()=>setSelGrades(new Set()) }, isAr?'✕ مسح':'✕ Clear')
+        ),
+        // Controls row
         React.createElement("div", { style: { display: 'flex', gap: 12, marginBottom: 14, alignItems: 'flex-end', flexWrap: 'wrap' } },
             React.createElement("div", null,
                 React.createElement("label", { style: { display: 'block', marginBottom: 4 } }, isAr ? 'التاريخ' : 'Date'),
@@ -11340,113 +11402,102 @@ function TDDutyCheck({ data, teachers, user, isAr }) {
             React.createElement("div", null,
                 React.createElement("label", { style: { display: 'block', marginBottom: 4 } }, isAr ? 'بحث بالاسم' : 'Search by Name'),
                 React.createElement("input", { style: { width: 180 }, value: q, onChange: e => setQ(e.target.value), placeholder: isAr ? 'اسم المعلم...' : 'Teacher name…' })),
+            React.createElement("button", { className: "btn btnp bxs", onClick: markAllOnTime, style:{background:'#16a34a'} },
+                "✅ ", isAr ? 'الكل حاضر' : 'All On Time'),
             React.createElement("button", { className: "btn btnd bxs noprint", onClick: resetAll },
-                "\u21BA ",
-                isAr ? 'إعادة تعيين الكل' : 'Reset All'),
+                "↺ ", isAr ? 'إعادة تعيين' : 'Reset All'),
             canManage && React.createElement("button", { className: "btn btng bxs noprint", onClick: () => setManage(true) },
-                "\u2699\uFE0F ",
-                isAr ? 'تعديل الحالات' : 'Manage Statuses'),
+                "⚙️ ", isAr ? 'تعديل الحالات' : 'Manage Statuses'),
             React.createElement(ExportBtn, { user: user, data: data, isAr: isAr, className: "btn btng bxs noprint", onClick: () => {
-                    const rows = teachers.map(t => { const nv = normDuty(day[t.id]); const labels = nv.statuses.map(sv => dutyList.find(s => s.v === sv)).filter(Boolean).map(s => isAr ? s.label.ar : s.label.en); return { [isAr ? 'المعلم' : 'Teacher']: t.name, [isAr ? 'الحالة' : 'Status']: labels.join(', '), [isAr ? 'ملاحظة' : 'Note']: nv.note || '' }; });
+                    const rows = shownTeachers.map(t => { const nv = normDuty(day[t.id]); const labels = nv.statuses.map(sv => { const found = COLS.flatMap(c=>c.stuses).find(s=>s.v===sv); return found?(isAr?found.lb:found.lb):''; }).filter(Boolean); return { [isAr ? 'المعلم' : 'Teacher']: t.name, [isAr ? 'الحالة' : 'Status']: labels.join(', '), [isAr ? 'ملاحظة' : 'Note']: nv.note || '' }; });
                     const ws = XLSX.utils.json_to_sheet(rows);
                     const wb = XLSX.utils.book_new();
                     XLSX.utils.book_append_sheet(wb, ws, 'DutyCheck');
                     XLSX.writeFile(wb, `duty_check_${date}.xlsx`);
                 } }),
             React.createElement(PrintBtn, { user: user, data: data, isAr: isAr, className: "btn btng bxs noprint" })),
-        React.createElement("div", { style: { display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' } }, [{ col: 'class', lbl: isAr ? 'الفصل' : 'Class', stuses: [{ v: 'ClassOnTime', lb: isAr ? 'في الوقت' : 'On Time', cls: 'bg', ic: '✅' }, { v: 'ClassLate', lb: isAr ? 'متأخر' : 'Late', cls: 'bo', ic: '⏰' }, { v: 'ClassAbsent', lb: isAr ? 'غائب' : 'Absent', cls: 'br', ic: '🚫' }] },
-            { col: 'meeting', lbl: isAr ? 'الاجتماع' : 'Meeting', stuses: [{ v: 'MeetingOnTime', lb: isAr ? 'في الوقت' : 'On Time', cls: 'bg', ic: '✅' }, { v: 'MeetingLate', lb: isAr ? 'متأخر' : 'Late', cls: 'bo', ic: '⏰' }, { v: 'MeetingAbsent', lb: isAr ? 'غائب' : 'Absent', cls: 'br', ic: '🚫' }] },
-            { col: 'event', lbl: isAr ? 'الفعالية' : 'Event', stuses: [{ v: 'EventOnTime', lb: isAr ? 'في الوقت' : 'On Time', cls: 'bg', ic: '✅' }, { v: 'EventLate', lb: isAr ? 'متأخر' : 'Late', cls: 'bo', ic: '⏰' }, { v: 'EventAbsent', lb: isAr ? 'غائب' : 'Absent', cls: 'br', ic: '🚫' }] }
-        ].map(col => (React.createElement("div", { key: col.col, className: "card", style: { padding: '10px 14px', flex: '1', minWidth: 160 } },
-            React.createElement("div", { style: { fontWeight: 700, fontSize: 12, marginBottom: 8 } }, col.lbl),
-            col.stuses.map(s => (React.createElement("div", { key: s.v, style: { display: 'flex', justifyContent: 'space-between', padding: '2px 0', fontSize: 12 } },
-                React.createElement("span", null,
-                    s.ic,
-                    " ",
-                    s.lb),
-                React.createElement("span", { className: `badge ${s.cls}`, style: { fontSize: 10 } }, Object.values(day).filter(v => normDuty(v).statuses.includes(s.v)).length)))))))),
-        React.createElement("div", { className: "card" },
+        // Summary cards
+        React.createElement("div", { style: { display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' } },
+            COLS.map(col => (React.createElement("div", { key: col.col, className: "card", style: { padding: '10px 14px', flex: '1', minWidth: 140 } },
+                React.createElement("div", { style: { fontWeight: 700, fontSize: 12, marginBottom: 8 } }, col.lbl),
+                col.stuses.map(s => (React.createElement("div", { key: s.v, style: { display: 'flex', justifyContent: 'space-between', padding: '2px 0', fontSize: 12 } },
+                    React.createElement("span", null, s.ic, " ", s.lb),
+                    React.createElement("span", { className: `badge ${s.cls}`, style: { fontSize: 10 } }, shownTeachers.filter(t => normDuty(day[t.id]).statuses.includes(s.v)).length)))))))),
+        // Table
+        React.createElement("div", { className: "card", style:{overflowX:'auto'} },
             React.createElement("table", { className: "tbl" },
                 React.createElement("thead", null,
                     React.createElement("tr", null,
                         React.createElement("th", null, isAr ? 'المعلم' : 'Teacher'),
                         React.createElement("th", null, isAr ? 'الصف' : 'Grade'),
                         React.createElement("th", null, isAr ? 'المادة' : 'Subject'),
-                        React.createElement("th", { style: { minWidth: 180 } }, isAr ? 'الفصل' : 'Class'),
-                        React.createElement("th", { style: { minWidth: 180 } }, isAr ? 'الاجتماع' : 'Meeting'),
-                        React.createElement("th", { style: { minWidth: 180 } }, isAr ? 'الفعالية' : 'Event'),
+                        COLS.map(col => React.createElement("th", { key:col.col, style: { minWidth: 160 } }, col.lbl)),
                         React.createElement("th", { style: { minWidth: 140 } }, isAr ? 'ملاحظة' : 'Note'))),
                 React.createElement("tbody", null,
                     shownTeachers.map(t => {
                         var _a, _b;
                         const nv = normDuty(day[t.id]);
-                        const mkBtn = (prefix, opts) => opts.map(o => (React.createElement("button", { key: o.v, className: `btn bxs ${nv.statuses.includes(o.v) ? 'btnp' : 'btng'}`, style: { fontWeight: nv.statuses.includes(o.v) ? 700 : 400, marginBottom: 2 }, onClick: () => mark(t.id, o.v) },
-                            o.ic,
-                            " ",
-                            o.lb)));
-                        const classOpts = [{ v: 'ClassOnTime', lb: isAr ? 'في الوقت' : 'On Time', ic: '✅' }, { v: 'ClassLate', lb: isAr ? 'متأخر' : 'Late', ic: '⏰' }, { v: 'ClassAbsent', lb: isAr ? 'غائب' : 'Absent', ic: '🚫' }];
-                        const meetingOpts = [{ v: 'MeetingOnTime', lb: isAr ? 'في الوقت' : 'On Time', ic: '✅' }, { v: 'MeetingLate', lb: isAr ? 'متأخر' : 'Late', ic: '⏰' }, { v: 'MeetingAbsent', lb: isAr ? 'غائب' : 'Absent', ic: '🚫' }];
-                        const eventOpts = [{ v: 'EventOnTime', lb: isAr ? 'في الوقت' : 'On Time', ic: '✅' }, { v: 'EventLate', lb: isAr ? 'متأخر' : 'Late', ic: '⏰' }, { v: 'EventAbsent', lb: isAr ? 'غائب' : 'Absent', ic: '🚫' }];
+                        const mkBtn = (opts) => opts.map(o => (React.createElement("button", { key: o.v, className: `btn bxs ${nv.statuses.includes(o.v) ? 'btnp' : 'btng'}`, style: { fontWeight: nv.statuses.includes(o.v) ? 700 : 400, marginBottom: 2 }, onClick: () => mark(t.id, o.v) },
+                            o.ic, " ", o.lb)));
                         return (React.createElement("tr", { key: t.id },
                             React.createElement("td", { style: { fontWeight: 600 } }, t.name),
                             React.createElement("td", { style: { fontSize: 11 } }, (((_a = t.grades) === null || _a === void 0 ? void 0 : _a.length) ? t.grades : (t.grade ? [t.grade] : [])).map(g => 'G' + g).join(', ') || '—'),
-                            React.createElement("td", { style: { fontSize: 11 } }, (((_b = t.subjects) === null || _b === void 0 ? void 0 : _b.length) ? t.subjects : (t.subject ? [t.subject] : [])).join(', ') || '—'),
-                            React.createElement("td", null,
-                                React.createElement("div", { style: { display: 'flex', gap: 3, flexWrap: 'wrap' } }, mkBtn('class', classOpts))),
-                            React.createElement("td", null,
-                                React.createElement("div", { style: { display: 'flex', gap: 3, flexWrap: 'wrap' } }, mkBtn('meeting', meetingOpts))),
-                            React.createElement("td", null,
-                                React.createElement("div", { style: { display: 'flex', gap: 3, flexWrap: 'wrap' } }, mkBtn('event', eventOpts))),
+                            React.createElement("td", { style: { fontSize: 11 } }, cleanSubjects(t)),
+                            COLS.map(col => React.createElement("td", { key:col.col },
+                                React.createElement("div", { style: { display: 'flex', gap: 3, flexWrap: 'wrap' } }, mkBtn(col.stuses)))),
                             React.createElement("td", null,
                                 React.createElement("input", { key: date + '_note_' + t.id, defaultValue: nv.note, onBlur: e => setNote(t.id, e.target.value), placeholder: isAr ? 'ملاحظة...' : 'Note…', style: { fontSize: 12 } }))));
                     }),
                     shownTeachers.length === 0 && React.createElement("tr", null,
-                        React.createElement("td", { colSpan: 7, style: { textAlign: 'center', color: '#94a3b8', padding: 24 } }, teachers.length === 0 ? (isAr ? 'لا يوجد معلمون بعد' : 'No teachers yet') : (isAr ? 'لا نتائج مطابقة' : 'No matching teachers')))))),
+                        React.createElement("td", { colSpan: COLS.length+4, style: { textAlign: 'center', color: '#94a3b8', padding: 24 } }, teachers.length === 0 ? (isAr ? 'لا يوجد معلمون بعد' : 'No teachers yet') : (isAr ? 'لا نتائج مطابقة' : 'No matching teachers')))))),
         manage && React.createElement(TypeListManager, { data: data, configKey: "dutyStatuses", defaults: DUTY_STATUSES, title: isAr ? 'تعديل حالات المناوبة' : 'Manage Duty Statuses', isAr: isAr, hasPositive: true, onClose: () => setManage(false) })));
 }
-function TDSchedule({ data, teachers, isAr }) {
-    // ── Period time constants (ground truth from school document) ──
-    const PERIODS_PRIMARY = [
-        { label: 'Period 1',        start: '08:00', end: '09:00' },
-        { label: 'Break 1',         start: '09:00', end: '09:25', isBreak: true },
-        { label: 'Period 2',        start: '09:25', end: '10:25' },
-        { label: 'Period 3',        start: '10:25', end: '11:20' },
-        { label: 'Break 2',         start: '11:20', end: '11:45', isBreak: true },
-        { label: 'Period 4',        start: '11:45', end: '12:40' },
-        { label: 'Prayer Break',    start: '12:40', end: '13:00', isBreak: true },
-        { label: 'Period 5',        start: '13:00', end: '13:45' },
-        { label: 'Period 6',        start: '13:45', end: '14:30' },
-        { label: 'Dismissal',       start: '14:30', end: '14:45', isBreak: true },
-    ];
-    const PERIODS_SECONDARY = [
-        { label: 'Period 1',        start: '08:00', end: '09:00' },
-        { label: 'Period 2',        start: '09:00', end: '10:00' },
-        { label: 'Break',           start: '10:00', end: '10:30', isBreak: true },
-        { label: 'Period 3',        start: '10:30', end: '11:30' },
-        { label: 'Period 4',        start: '11:30', end: '12:30' },
-        { label: 'Prayer Break',    start: '12:25', end: '12:50', isBreak: true },
-        { label: 'Period 5',        start: '12:50', end: '13:40' },
-        { label: 'Period 6',        start: '13:40', end: '14:30' },
-        { label: 'Dismissal',       start: '14:30', end: '14:45', isBreak: true },
-    ];
 
-    // ── Break supervision data (hardcoded from official documents) ──
-    const SUPERVISION_G7_12 = {
-        Sun: { canteen: ['S. Najah', 'Y. Zahreddine'], corridor: ['O. Abdouni', 'S. Alkarim'], autorim: ['I. Asghar', 'M. Akhtar'] },
-        Mon: { canteen: ['M. Zafar'], corridor: ['M. Lukie', 'J. Golandaz'], autorim: ['A. Hussein', 'Hussam', 'J. Golandaz'] },
-        Tue: { canteen: ['N. Malik', 'S. Siddiqui'], corridor: ['M. Ramadan', 'I. Alqurashi'], autorim: ['A. Almaghrabi', 'A. Khalil'] },
-        Wed: { canteen: ['M. Korkomaz'], corridor: ['A. Saleh', 'M. Ismail'], autorim: ['M. Saleh', 'A. Kiwan'] },
-        Thu: { canteen: ['S. Shah'], corridor: ['M. Moe', 'S. Liaquat'], autorim: ['A. Alghamdi', 'A. Griss'] },
-    };
-    const SUPERVISION_G4_6 = {
-        Sun: { atrium: ['Fahruddine', 'P.E', 'Dr.'], canteen: ['Alaa'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
-        Mon: { atrium: ['New Math Teacher', 'P.E', 'Dr.'], canteen: ['Said Hussein'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
-        Tue: { atrium: ['Mohamed Hilmi', 'P.E', 'Dr.'], canteen: ['Fouad'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
-        Wed: { atrium: ['Abdulrahman Jileni', 'P.E', 'Dr.'], canteen: ['Hussein.B'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
-        Thu: { atrium: ['George', 'P.E', 'Dr.'], canteen: ['Abdulfattah'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
-    };
-    const AFTER_DISMISSAL = { Sun: 'M. Said', Mon: 'Rayan', Tue: 'Grade 6 Supervisor', Wed: 'Omar', Thu: 'Hamza' };
-    const FRONT_GATE = 'Mr. Alaa • Finger 5: Mr. Omar • Finger 4: Mr. M. Said';
+// ── Break duty constants (module scope — shared by TDSchedule and TeachersSchedulesSection) ──
+const PERIODS_PRIMARY = [
+    { label: 'Period 1', start: '08:00', end: '09:00' },
+    { label: 'Break 1', start: '09:00', end: '09:25', isBreak: true },
+    { label: 'Period 2', start: '09:25', end: '10:25' },
+    { label: 'Period 3', start: '10:25', end: '11:20' },
+    { label: 'Break 2', start: '11:20', end: '11:45', isBreak: true },
+    { label: 'Period 4', start: '11:45', end: '12:40' },
+    { label: 'Prayer Break', start: '12:40', end: '13:00', isBreak: true },
+    { label: 'Period 5', start: '13:00', end: '13:45' },
+    { label: 'Period 6', start: '13:45', end: '14:30' },
+    { label: 'Dismissal', start: '14:30', end: '14:45', isBreak: true },
+];
+const PERIODS_SECONDARY = [
+    { label: 'Period 1', start: '08:00', end: '09:00' },
+    { label: 'Period 2', start: '09:00', end: '10:00' },
+    { label: 'Break', start: '10:00', end: '10:30', isBreak: true },
+    { label: 'Period 3', start: '10:30', end: '11:30' },
+    { label: 'Period 4', start: '11:30', end: '12:30' },
+    { label: 'Prayer Break', start: '12:25', end: '12:50', isBreak: true },
+    { label: 'Period 5', start: '12:50', end: '13:40' },
+    { label: 'Period 6', start: '13:40', end: '14:30' },
+    { label: 'Dismissal', start: '14:30', end: '14:45', isBreak: true },
+];
+const SUPERVISION_G7_12 = {
+    Sun: { canteen: ['S. Najah', 'Y. Zahreddine'], corridor: ['O. Abdouni', 'S. Alkarim'], autorim: ['I. Asghar', 'M. Akhtar'] },
+    Mon: { canteen: ['M. Zafar'], corridor: ['M. Lukie', 'J. Golandaz'], autorim: ['A. Hussein', 'Hussam', 'J. Golandaz'] },
+    Tue: { canteen: ['N. Malik', 'S. Siddiqui'], corridor: ['M. Ramadan', 'I. Alqurashi'], autorim: ['A. Almaghrabi', 'A. Khalil'] },
+    Wed: { canteen: ['M. Korkomaz'], corridor: ['A. Saleh', 'M. Ismail'], autorim: ['M. Saleh', 'A. Kiwan'] },
+    Thu: { canteen: ['S. Shah'], corridor: ['M. Moe', 'S. Liaquat'], autorim: ['A. Alghamdi', 'A. Griss'] },
+};
+const SUPERVISION_G4_6 = {
+    Sun: { atrium: ['Fahruddine', 'P.E', 'Dr.'], canteen: ['Alaa'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
+    Mon: { atrium: ['New Math Teacher', 'P.E', 'Dr.'], canteen: ['Said Hussein'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
+    Tue: { atrium: ['Mohamed Hilmi', 'P.E', 'Dr.'], canteen: ['Fouad'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
+    Wed: { atrium: ['Abdulrahman Jileni', 'P.E', 'Dr.'], canteen: ['Hussein.B'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
+    Thu: { atrium: ['George', 'P.E', 'Dr.'], canteen: ['Abdulfattah'], prayer: ['Omar.K', 'Saleh'], dismissal: 'Last Period Teacher' },
+};
+const AFTER_DISMISSAL = { Sun: 'M. Said', Mon: 'Rayan', Tue: 'Grade 6 Supervisor', Wed: 'Omar', Thu: 'Hamza' };
+const FRONT_GATE = 'Mr. Alaa • Finger 5: Mr. Omar • Finger 4: Mr. M. Said';
+const BD_DAYS = ['Sun','Mon','Tue','Wed','Thu'];
+const BD_DAY_LABEL = d => ({Sun:'Sunday',Mon:'Monday',Tue:'Tuesday',Wed:'Wednesday',Thu:'Thursday'}[d]||d);
+
+function TDSchedule({ data, teachers, isAr }) {
+    // ── Period time constants (now at module scope above) ──
 
     // ── State ──
     const [schedView, setSchedView] = React.useState('teacher'); // 'teacher' | 'class' | 'duties'
@@ -11642,11 +11693,11 @@ function TDSchedule({ data, teachers, isAr }) {
 
         // ── Tab bar ──
         React.createElement('div', { style: { display:'flex', gap:8, marginBottom:14, alignItems:'center', flexWrap:'wrap' } },
-            ['teacher','class','duties'].map(v => React.createElement('button', {
+            ['teacher','class'].map(v => React.createElement('button', {
                 key: v,
                 className: `btn bsm ${schedView === v ? 'btnp' : 'btng'}`,
                 onClick: () => setSchedView(v)
-            }, v === 'teacher' ? (isAr ? '👤 بالمعلم' : '👤 By Teacher') : v === 'class' ? (isAr ? '🏫 بالفصل' : '🏫 By Class') : (isAr ? '☕ المناوبات' : '☕ Break Duties'))),
+            }, v === 'teacher' ? (isAr ? '👤 بالمعلم' : '👤 By Teacher') : (isAr ? '🏫 بالفصل' : '🏫 By Class'))),
             React.createElement('span', { style:{ fontSize:12, color:'#64748b', marginLeft:'auto' } },
                 `📋 ${totalTeachersScheduled} ${isAr?'معلم':'teacher(s)'} • ${totalSlots} ${isAr?'حصة':'slot(s)'}`),
             React.createElement('button', { className:'btn btnd bsm', onClick:() => { if(window.confirm(isAr?'تحذير: سيتم حذف جميع الجداول. هل أنت متأكد؟':'⚠️ Delete ALL schedules? This cannot be undone.')) db.ref('/btpro/teacherSchedule').remove(); } },
@@ -13214,7 +13265,7 @@ const TeachersSchedulesSection = ({ currentUser, lang }) => {
 
       R('div',{style:{padding:'10px 10px 8px',borderBottom:'1px solid #e2e8f0'}},
         R('div',{style:{display:'flex',gap:4,marginBottom:8}},
-          ...[['teacher',isAr?'👤 معلم':'👤 Teacher'],['class',isAr?'🏫 فصل':'🏫 Class'],['locator',isAr?'📍 الآن':'📍 Live']].map(([k,l])=>
+          ...[['teacher',isAr?'👤 معلم':'👤 Teacher'],['class',isAr?'🏫 فصل':'🏫 Class'],['locator',isAr?'📍 الآن':'📍 Live'],['breakduties',isAr?'☕ المناوبات':'☕ Break Duties']].map(([k,l])=>
             R('button',{key:k,onClick:()=>{setView(k);setSelected('');setSearchQ('');},style:{flex:1,padding:'6px 2px',fontSize:11,fontWeight:500,border:'none',cursor:'pointer',borderRadius:6,fontFamily:'inherit',background:view===k?'#1a73e8':'#f1f5f9',color:view===k?'#fff':'#475569'}},l)
           )
         ),
@@ -13366,6 +13417,60 @@ const TeachersSchedulesSection = ({ currentUser, lang }) => {
                 );
               }))
         ))
+      ),
+
+      // Break Duties view (moved from Schedule & Locator)
+      view==='breakduties'&&R('div',{style:{padding:16}},
+        (()=>{
+          const [bdDay,setBdDay]=React.useState(BD_DAYS[0]);
+          return R('div',null,
+            R('div',{style:{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}},
+              BD_DAYS.map(d=>R('button',{key:d,className:'btn bsm '+(bdDay===d?'btnp':'btng'),onClick:()=>setBdDay(d)},BD_DAY_LABEL(d)))
+            ),
+            R('div',{className:'card',style:{marginBottom:12}},
+              R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10}},isAr?'⏰ جدول الحصص — '+BD_DAY_LABEL(bdDay):'⏰ Period Times — '+BD_DAY_LABEL(bdDay)),
+              R('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}},
+                R('div',null,
+                  R('div',{style:{fontWeight:600,fontSize:12,color:'#1a73e8',marginBottom:6,padding:'4px 8px',background:'#eff6ff',borderRadius:6}},'G4-6 Primary'),
+                  PERIODS_PRIMARY.map((p,i)=>R('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'4px 8px',borderRadius:5,marginBottom:2,background:p.isBreak?'#fef3c7':'#f8fafc',fontSize:12}},
+                    R('span',{style:{fontWeight:p.isBreak?700:400,color:p.isBreak?'#92400e':'#1e293b'}},p.label),
+                    R('span',{style:{color:'#64748b',fontFamily:'monospace',fontSize:11}},p.start+'–'+p.end)))),
+                R('div',null,
+                  R('div',{style:{fontWeight:600,fontSize:12,color:'#7c3aed',marginBottom:6,padding:'4px 8px',background:'#faf5ff',borderRadius:6}},'G7-12 Secondary'),
+                  PERIODS_SECONDARY.map((p,i)=>R('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'4px 8px',borderRadius:5,marginBottom:2,background:p.isBreak?'#fef3c7':'#f8fafc',fontSize:12}},
+                    R('span',{style:{fontWeight:p.isBreak?700:400,color:p.isBreak?'#92400e':'#1e293b'}},p.label),
+                    R('span',{style:{color:'#64748b',fontFamily:'monospace',fontSize:11}},p.start+'–'+p.end)))))),
+            R('div',{className:'card',style:{marginBottom:12}},
+              R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10,color:'#7c3aed'}},'☕ '+(isAr?'مناوبات الفسحة — صفوف 7-12':'Break Supervision — G7-12')+' ('+BD_DAY_LABEL(bdDay)+')'),
+              R('div',{style:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}},
+                [{key:'canteen',label:'🍽 Canteen',color:'#eff6ff',border:'#bfdbfe'},
+                 {key:'corridor',label:'🚶 Corridor',color:'#f0fdf4',border:'#86efac'},
+                 {key:'autorim',label:'🏟 Autorim',color:'#faf5ff',border:'#c4b5fd'}].map(zone=>{
+                  const names=(SUPERVISION_G7_12[bdDay]||{})[zone.key]||[];
+                  return R('div',{key:zone.key,style:{background:zone.color,border:'1.5px solid '+zone.border,borderRadius:10,padding:12}},
+                    R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},zone.label),
+                    names.length===0?R('div',{style:{fontSize:12,color:'#94a3b8'}},'—'):
+                    names.map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n)));}))),
+            R('div',{className:'card',style:{marginBottom:12}},
+              R('div',{style:{fontWeight:700,fontSize:13,marginBottom:10,color:'#1a73e8'}},'☕ '+(isAr?'مناوبات الفسحة — صفوف 4-6':'Break Supervision — G4-6')+' ('+BD_DAY_LABEL(bdDay)+')'),
+              R('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10}},
+                [{key:'atrium',label:'🏛 B1 Atrium',color:'#eff6ff',border:'#bfdbfe'},
+                 {key:'canteen',label:'🍽 B2 Canteen',color:'#f0fdf4',border:'#86efac'}].map(zone=>{
+                  const names=(SUPERVISION_G4_6[bdDay]||{})[zone.key]||[];
+                  return R('div',{key:zone.key,style:{background:zone.color,border:'1.5px solid '+zone.border,borderRadius:10,padding:12}},
+                    R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},zone.label),
+                    names.map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n)));})),
+              R('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10,marginTop:10}},
+                R('div',{style:{background:'#fef3c7',border:'1.5px solid #fde68a',borderRadius:10,padding:12}},
+                  R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},'🙏 Prayer Supervision'),
+                  ((SUPERVISION_G4_6[bdDay]||{}).prayer||[]).map((n,i)=>R('div',{key:i,style:{fontSize:13,padding:'4px 8px',background:'#fff',borderRadius:6,marginBottom:4,fontWeight:500}},'👤 '+n))),
+                R('div',{style:{background:'#fef2f2',border:'1.5px solid #fecaca',borderRadius:10,padding:12}},
+                  R('div',{style:{fontWeight:700,fontSize:12,marginBottom:8}},'🚪 Dismissal'),
+                  R('div',{style:{fontSize:12,color:'#475569'}},(SUPERVISION_G4_6[bdDay]||{}).dismissal||'—'),
+                  R('div',{style:{fontSize:11,color:'#94a3b8',marginTop:6,fontStyle:'italic'}},FRONT_GATE),
+                  R('div',{style:{fontSize:12,fontWeight:600,marginTop:6,color:'#dc2626'}},'After: '+(AFTER_DISMISSAL[bdDay]||'—')))))
+          );
+        })()
       ),
 
       // Empty states
