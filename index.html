@@ -8289,21 +8289,12 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
     const [grade, setGrade] = React.useState('all');
     const [cls, setCls] = React.useState('all');
     const [stuSearch, setStuSearch] = React.useState('');
-    const [statusFilter, setStatusFilter] = React.useState(new Set());
-    const ATT_STATUSES = [
-        {v:'Late',en:'Late',ar:'متأخر'},
-        {v:'Absent-Medical',en:'Absent (Medical)',ar:'غياب (طبي)'},
-        {v:'Absent-Excused',en:'Absent (Excused)',ar:'غياب (بعذر)'},
-        {v:'Absent-Unexcused',en:'Absent (Unexcused)',ar:'غياب (بدون عذر)'},
-    ];
-    const toggleStatus = v => setStatusFilter(prev => { const n=new Set(prev); if(n.has(v)) n.delete(v); else n.add(v); return n; });
     const allStudents = Object.values(data.students || {}).sort((a, b) => a.name.localeCompare(b.name));
     const filteredByGradeCls = allStudents.filter(s => (grade === 'all' || s.grade === parseInt(grade)) && (cls === 'all' || s.classColor === cls));
     const students = stuSearch.trim() ? filteredByGradeCls.filter(s => s.name.toLowerCase().includes(stuSearch.trim().toLowerCase())) : filteredByGradeCls;
     // For "All" mode we index attendance by each student's own key
     const getAtt = (s) => { var _a; const k = `${date}_G${s.grade}_${s.classColor}`; return (((_a = data.attendance) === null || _a === void 0 ? void 0 : _a[k]) || {})[s.id]; };
     const getUni = (s) => { var _a; const k = `${date}_G${s.grade}_${s.classColor}`; return (((_a = data.uniformChecks) === null || _a === void 0 ? void 0 : _a[k]) || {})[s.id]; };
-    const shownStudents = statusFilter.size === 0 ? students : students.filter(s => statusFilter.has(normAtt(getAtt(s))));
     const key = grade !== 'all' && cls !== 'all' ? `${date}_G${grade}_${cls}` : null;
     const att = key ? ((_a = data.attendance) === null || _a === void 0 ? void 0 : _a[key]) || {} : {};
     const uni = key ? ((_b = data.uniformChecks) === null || _b === void 0 ? void 0 : _b[key]) || {} : {};
@@ -8390,7 +8381,7 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                     "\uD83D\uDC55 ",
                     isAr ? 'الكل بالزي' : 'All In Uniform'),
                 React.createElement(ExportBtn, { user: user, data: data, isAr: isAr, className: "btn btng noprint", onClick: () => {
-                        const rows = shownStudents.map((s, i) => ({ [isAr ? '#' : '#']: i + 1, [isAr ? 'الاسم' : 'Name']: s.name, [isAr ? 'رقم الطالب' : 'Student ID']: s.studentId || '', [isAr ? 'الحالة' : 'Status']: normAtt(getAtt(s)) || '', [isAr ? 'الزي' : 'Uniform']: getUni(s) === 'ok' ? (isAr ? 'ملتزم' : 'In Uniform') : getUni(s) === 'no' ? (isAr ? 'غير ملتزم' : 'No Uniform') : '' }));
+                        const rows = students.map((s, i) => ({ [isAr ? '#' : '#']: i + 1, [isAr ? 'الاسم' : 'Name']: s.name, [isAr ? 'رقم الطالب' : 'Student ID']: s.studentId || '', [isAr ? 'الحالة' : 'Status']: normAtt(att[s.id]) || '', [isAr ? 'الزي' : 'Uniform']: uni[s.id] === 'ok' ? (isAr ? 'ملتزم' : 'In Uniform') : uni[s.id] === 'no' ? (isAr ? 'غير ملتزم' : 'No Uniform') : '' }));
                         const ws = XLSX.utils.json_to_sheet(rows);
                         const wb = XLSX.utils.book_new();
                         XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
@@ -8398,10 +8389,6 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                     } }),
                 React.createElement(PrintBtn, { user: user, data: data, label: L("print"), className: "btn btng noprint" }))),
         React.createElement("div", { className: "card" },
-            React.createElement("div", { style:{ display:'flex', gap:6, marginBottom:10, flexWrap:'wrap', alignItems:'center' } },
-                React.createElement("span", { style:{ fontSize:12, color:'#64748b', fontWeight:600 } }, isAr?'تصفية بالحالة:':'Filter by Status:'),
-                ATT_STATUSES.map(st => React.createElement("button", { key:st.v, className:'btn bxs '+(statusFilter.has(st.v)?'btnp':'btng'), style:{ fontSize:11, padding:'4px 10px' }, onClick:()=>toggleStatus(st.v) }, isAr?st.ar:st.en)),
-                statusFilter.size>0 && React.createElement("button", { className:'btn bxs btng', style:{ fontSize:11, padding:'4px 8px', color:'#dc2626' }, onClick:()=>setStatusFilter(new Set()) }, isAr?'✕ مسح':'✕ Clear')),
             React.createElement("div", { style: { fontSize: 13, color: '#64748b', marginBottom: 2 } },
                 grade === 'all' ? 'All Grades' : ('Grade ' + grade),
                 " ",
@@ -8409,9 +8396,9 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                 " \u2014 ",
                 date,
                 " \u2014 ",
-                shownStudents.length,
+                students.length,
                 " student",
-                shownStudents.length !== 1 ? 's' : ''),
+                students.length !== 1 ? 's' : ''),
             React.createElement("div", { style: { fontSize: 11, color: '#94a3b8', marginBottom: 10 } }, isAr ? 'عند تسجيل الغياب، حدّد النوع: طبي (بتقرير) أو بعذر أو بدون عذر. تُرصد الحالات المتكررة تلقائياً في لوحة البيانات.' : 'When marking a student absent, pick the type: Medical (with report), Excused, or Unexcused. Repeat cases are flagged automatically on the Dashboard.'),
             React.createElement("table", { className: "tbl" },
                 React.createElement("thead", null,
@@ -8422,7 +8409,7 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                         React.createElement("th", null, "Status"),
                         React.createElement("th", null, isAr ? 'الزي المدرسي' : 'Uniform'))),
                 React.createElement("tbody", null,
-                    shownStudents.map((s, i) => {
+                    students.map((s, i) => {
                         const rawAtt = getAtt(s);
                         const cur = normAtt(rawAtt);
                         const uv = getUni(s);
@@ -8455,7 +8442,7 @@ function Attendance({ data, sv, up, user, clsCols, lang, L }) {
                                         "\uD83D\uDEAB ",
                                         isAr ? 'غير ملتزم' : 'No Uniform')))));
                     }),
-                    shownStudents.length === 0 && React.createElement("tr", null,
+                    students.length === 0 && React.createElement("tr", null,
                         React.createElement("td", { colSpan: 5, style: { textAlign: 'center', color: '#94a3b8', padding: 28 } }, stuSearch ? 'No students match your search' : 'No students found for selected grade/class. Add students first.')))),
             React.createElement("div", { style: { marginTop: 12, display: 'flex', gap: 16, fontSize: 12, flexWrap: 'wrap' } },
                 ATT_STATUSES.map(st => React.createElement("span", { key: st.v },
