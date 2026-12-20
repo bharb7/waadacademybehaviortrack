@@ -4878,17 +4878,21 @@ function Dashboard({ data, houses, clsCols, lang, L, setTab, user }) {
         const dTime = new Date(d).getTime();
         if (isNaN(dTime) || dTime < since || dTime > until)
             return;
-        Object.entries(dayObj || {}).forEach(([gKey, cps]) => {
-            const gNum = gKey.replace('G', '');
+        Object.entries(dayObj || {}).forEach(([gKey0, cps]) => {
+            const gm = String(gKey0).match(/^G(\d+)/);
+            if (!gm)
+                return;
+            const gNum = gm[1];
+            const gKey = 'G' + gNum;
             if (fG && gNum !== fG)
                 return;
             gradeCC[gKey] = gradeCC[gKey] || { sum: 0, count: 0 };
             Object.entries(cps || {}).forEach(([cpId, crit]) => {
                 Object.entries(crit || {}).forEach(([cId, val]) => {
-                    if (cId === 'notes')
+                    if (!CC_CRIT_LABELS[cId])
                         return;
                     const v = normCC(val);
-                    if (v == null)
+                    if (v == null || v < 0 || v > 100)
                         return;
                     gradeCC[gKey].sum += v;
                     gradeCC[gKey].count++;
@@ -6753,6 +6757,53 @@ const hubZoomFor = (data, name) => {
   const n = hubNorm(name);
   return Object.values(z).find(x => x && x.link && (hubNorm(x.teacher) === n || String(x.aliases || '').split(';').some(a => hubNorm(a) === n))) || null;
 };
+// ── ONE source for staff names (v3.2): Settings ▸ Staff & Users (staff + teachers), cleaned and de-duplicated.
+// Records that are not people (rooms, subjects, "A. X" initials) or that duplicate a person who has a school email are hidden.
+const HUB_NOT_PERSON = /^(lab\s*\d*|ict\s*lab.*|.*\blab\s*\d+|library|court\s*\d*|computer|environmental|counsel+or|g\.?\s*p\.?|h\.?\s*art|m\.?\s*s\.?|p\.?\s*e\.?|social\.?\s*std\.?|co|tba|tbc|room.*|hall|gym|canteen|—|-)$/i;
+const hubOfficialPeople = data => {
+  const all = [];
+  Object.values((data && data.staff) || {}).forEach(p => p && p.id && p.name && all.push(Object.assign({}, p, { _node: 'staff' })));
+  Object.values((data && data.teachers) || {}).forEach(p => p && p.id && p.name && all.push(Object.assign({}, p, { _node: 'teachers', role: p.role || 'Teacher' })));
+  const junk = p => HUB_NOT_PERSON.test(String(p.name).trim()) || (!/\s/.test(String(p.name).trim()) && !!hubSubject(p.name) && String(p.name).length < 15);
+  const people = all.filter(p => !junk(p));
+  const withEmail = people.filter(p => p.email);
+  const byEmail = {}; const out = [];
+  withEmail.forEach(p => { const k = String(p.email).toLowerCase(); if (byEmail[k]) { byEmail[k].ids.push(p.id); return; } byEmail[k] = Object.assign({}, p, { ids: [p.id], aliases: String(p.aliases || '').split(';').map(a => a.trim()).filter(Boolean) }); out.push(byEmail[k]); });
+  const seen = new Set(out.map(p => hubNorm(p.name)));
+  people.filter(p => !p.email).forEach(p => {
+    const al = String(p.aliases || '').split(';').map(a => a.trim()).filter(Boolean);
+    if (seen.has(hubNorm(p.name))) { const m = out.find(x => hubNorm(x.name) === hubNorm(p.name)); if (m) m.ids.push(p.id); return; }
+    const abbrev = /^[A-Za-z]\.\s?\S+$/.test(p.name);                       // "A. Algilani" style
+    const m = withEmail.length ? hubMatchPerson(p.name, out) : null;
+    if (m && m.person && (m.score >= 3 || abbrev)) { m.person.ids.push(p.id); return; }
+    if (abbrev) { const last = hubSkel(p.name.split(/\s+/).pop()); const cand = out.filter(x => hubSkels(x.name).slice(1).includes(last) && hubNorm(x.name)[0] === hubNorm(p.name)[0]); if (cand.length === 1) { cand[0].ids.push(p.id); return; } }
+    seen.add(hubNorm(p.name)); out.push(Object.assign({}, p, { ids: [p.id], aliases: al }));
+  });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+};
+const HUB_TEACHING = /teach|hod|head of dep|coordinator|subject|specialist|librar|counsel|instructor/i;
+const hubOfficialTeachers = data => {
+  const load = hubTeacherLoad(data);
+  return hubOfficialPeople(data).filter(p => p._node === 'teachers' || HUB_TEACHING.test(p.role || '') || load[hubNorm(p.name)])
+    .map(p => { const l = load[hubNorm(p.name)] || (p.aliases || []).map(a => load[hubNorm(a)]).find(Boolean);
+      return Object.assign({}, p, { ttGrades: l ? [...l.grades].sort((a, b) => a - b) : [].concat(p.grades || []).map(g => parseInt(String(g).replace(/\D/g, ''))).filter(Boolean),
+        ttSubjects: l ? [...l.subjects].sort() : hubSubjects(p.subjects || []) }); });
+};
+// grades + subjects each teacher actually teaches, from the class timetable (the official source)
+const hubTeacherLoad = data => {
+  const m = {};
+  Object.values((data && data.classTimetable) || {}).forEach(r => {
+    if (!r) return;
+    String(r.teacher || '').split(/\s*\/\s*/).filter(Boolean).forEach(n => {
+      const k = hubNorm(n); m[k] = m[k] || { grades: new Set(), subjects: new Set() };
+      const g = parseInt(r.grade || r.cls); if (g) m[k].grades.add(g);
+      const s = hubSubject(r.subject); if (s) m[k].subjects.add(s);
+    });
+  });
+  return m;
+};
+const hubPersonOf = (list, id) => list.find(x => x.id === id || (x.ids || []).includes(id));
+
 const hubStudentLabel = s => s ? `${s.name} · ${s.grade} ${s.classColor || ''}` : '';
 const SUP_STATUS = {
   P: { en: 'Present', ar: 'حاضر', c: '#15803d', bg: '#dcfce7' },
@@ -6840,7 +6891,15 @@ function SupportClasses({ data, user, lang }) {
   const [sub, setSub] = React.useState('register');
   const groupsAll = Object.values(data.boosterGroups || {}).filter(g => g && g.id).sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
   const mine = groupsAll.filter(g => hubNameMatch(g.teacher, user.name) || hubNameMatch(g.careSupervisor, user.name));
-  const groups = manager ? groupsAll : mine;
+  const [fG, setFG] = React.useState('');
+  const [fS, setFS] = React.useState('');
+  const [fP, setFP] = React.useState('');
+  const [fT, setFT] = React.useState('');
+  const gradesOf = g => (String(g.grades || g.grade || '').match(/\d+/g) || []).map(Number).flatMap((n, i, a) => (i === 1 && /-|–|to/.test(String(g.grades)) ? Array.from({ length: Math.max(0, n - a[0] - 1) }, (_, k) => a[0] + k + 1).concat(n) : [n]));
+  const subjOf = g => hubSubject(g.subject) || String(g.subject || '').trim();
+  const base = manager ? groupsAll : mine;
+  const groups = base.filter(g => (!fG || gradesOf(g).includes(+fG)) && (!fS || subjOf(g) === fS) && (!fP || String(g.programme || '') === fP) && (!fT || hubNorm(g.teacher) === hubNorm(fT)));
+  const optsOf = fn => [...new Set(base.map(fn).filter(Boolean))].sort();
   const students = Object.values(data.students || {});
   const stuById = {}; students.forEach(s => { stuById[s.id] = s; });
   const enrolAll = Object.values(data.boosterEnrol || {}).filter(e => e && e.groupId);
@@ -6856,11 +6915,20 @@ function SupportClasses({ data, user, lang }) {
     h('p', { style: { color: '#64748b' } }, isAr ? 'استورد ملف مركز العمليات من الإعدادات ← استيراد المركز، أو أضف مجموعة من "إدارة المجموعات".' : 'Import the Operations Hub file from Settings → Import Hub, or add a group under Manage Groups.'),
     admin && h(SupManage, { data, user, isAr, groups: groupsAll }));
 
+  const sel = (lab, val, set, opts, fmt) => h('label', { style: { display: 'flex', flexDirection: 'column', fontSize: 11, color: '#64748b', fontWeight: 600, gap: 3, minWidth: 130 } }, lab,
+    h('select', { value: val, onChange: e => set(e.target.value) }, h('option', { value: '' }, isAr ? 'الكل' : 'All'), opts.map(o => h('option', { key: o, value: o }, fmt ? fmt(o) : o))));
   return h('div', null,
     h(HubSubTabs, { tabs, sub, setSub }),
+    sub !== 'manage' && h('div', { className: 'card', style: { padding: 10, marginBottom: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' } },
+      sel(isAr ? 'الصف' : 'Grade', fG, setFG, [...new Set(base.flatMap(gradesOf))].sort((a, b) => a - b).map(String), x => 'G' + x),
+      sel(isAr ? 'المادة' : 'Subject', fS, setFS, optsOf(subjOf)),
+      sel(isAr ? 'البرنامج' : 'Programme', fP, setFP, optsOf(g => String(g.programme || '').trim())),
+      manager && sel(isAr ? 'المعلم' : 'Teacher', fT, setFT, optsOf(g => String(g.teacher || '').trim())),
+      h('span', { style: { fontSize: 12, color: '#64748b' } }, `${groups.length} / ${base.length} ${isAr ? 'مجموعة' : 'groups'}`),
+      (fG || fS || fP || fT) && h('button', { className: 'btn bsm btng', onClick: () => { setFG(''); setFS(''); setFP(''); setFT(''); } }, '✕ ', isAr ? 'مسح' : 'Clear')),
     !manager && !mine.length && h('div', { className: 'card', style: { padding: 16, background: '#fff7ed' } },
       isAr ? 'لا توجد مجموعات مسندة إليك. إذا كان هذا خطأ فاطلب من رئيس القسم تعديل اسم المعلم في المجموعة ليطابق اسم دخولك.' : 'No groups are assigned to you. If this is wrong, ask the Head of Section to set the group teacher to exactly your login name: ' + user.name),
-    sub === 'register' && groups.length > 0 && h(SupRegister, { data, user, isAr, groups, enrolAll, stuById }),
+    sub === 'register' && (groups.length > 0 ? h(SupRegister, { key: groups.map(g => g.id).join(','), data, user, isAr, groups, enrolAll, stuById }) : h('div', { className: 'card', style: { padding: 16, color: '#64748b' } }, isAr ? 'لا توجد مجموعات بهذا الفلتر' : 'No groups match these filters')),
     sub === 'groups' && h(SupGroups, { data, user, isAr, groups, enrolAll, stuById, students, manager }),
     sub === 'analytics' && h(SupAnalytics, { data, isAr, groups, enrolAll, stuById }),
     sub === 'manage' && admin && h(SupManage, { data, user, isAr, groups: groupsAll }));
@@ -7034,7 +7102,22 @@ function SupManage({ data, user, isAr, groups }) {
   const blank = { id: '', programme: 'Booster', subject: '', grades: '', teacher: '', careSupervisor: '', day: '', time: '', room: '' };
   const [f, setF] = React.useState(blank);
   const [editing, setEditing] = React.useState(false);
-  const staffNames = [...new Set(Object.values(data.staff || {}).map(s => s.name).concat(Object.values(data.teachers || {}).map(t => t.name)).filter(Boolean))].sort();
+  const staffNames = hubOfficialPeople(data).map(p => p.name);
+  const [imp, setImp] = React.useState(null);
+  const onFile = e => {
+    const file = e.target.files && e.target.files[0]; if (!file) return; e.target.value = '';
+    const rd = new FileReader();
+    rd.onload = ev => { try {
+      const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array', cellDates: true });
+      const plan = hubBuildPlan(wb, data, [], { renameStaff: false, cleanSubjects: false });
+      const s = plan.sections.find(x => x.key === 'support');
+      if (!s || !Object.keys(s.updates).length) { alert(isAr ? 'لم يُعثر على ورقتي Booster Groups / Booster Enrolment' : 'No "Booster Groups" / "Booster Enrolment" sheets found'); return; }
+      setImp({ file: file.name, s });
+    } catch (x) { alert('Could not read this file: ' + x.message); } };
+    rd.readAsArrayBuffer(file);
+  };
+  const runImp = async () => { await hubWrite(imp.s.updates); setImp(null); alert('✅'); };
+  const exportG = () => { const wb0 = hubExportWorkbook(data, []); const wb = XLSX.utils.book_new(); (wb0.sheets || []).filter(x => /^Booster/.test(x.n)).forEach(x => XLSX.utils.book_append_sheet(wb, x.ws, x.n)); if (wb0.SheetNames) { wb0.SheetNames.filter(n => /^Booster/.test(n)).forEach(n => XLSX.utils.book_append_sheet(wb, wb0.Sheets[n], n)); } XLSX.writeFile(wb, `booster-groups-${hubToday()}.xlsx`); };
   const save = () => {
     const key = hubKey(f.id);
     if (!key) { alert(isAr ? 'أدخل رمز المجموعة' : 'Enter a group ID'); return; }
@@ -7052,6 +7135,12 @@ function SupManage({ data, user, isAr, groups }) {
     opts ? h('select', { value: f[k], onChange: e => setF(Object.assign({}, f, { [k]: e.target.value })), style: { width: '100%' } }, h('option', { value: '' }, '—'), opts.map(o => h('option', { key: o }, o)))
          : h('input', { value: f[k], disabled: k === 'id' && editing, onChange: e => setF(Object.assign({}, f, { [k]: e.target.value })), style: { width: '100%' } }));
   return h('div', null,
+    h('div', { className: 'card', style: { padding: 14, marginBottom: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+      h('b', null, '📥 ', isAr ? 'استيراد / تصدير المجموعات (للفصل الثاني)' : 'Import / export groups & students (e.g. for Term 2)'),
+      h('button', { className: 'btn bsm btns', onClick: exportG }, '⬇️ ', isAr ? 'تنزيل Excel' : 'Download Excel'),
+      h('label', { className: 'btn bsm btnp', style: { cursor: 'pointer' } }, '⬆️ ', isAr ? 'رفع ملف' : 'Upload file', h('input', { type: 'file', accept: '.xlsx,.xls', style: { display: 'none' }, onChange: onFile })),
+      imp && h('div', { style: { width: '100%', background: '#f1f5f9', padding: 8, borderRadius: 8, fontSize: 12 } }, h('b', null, imp.file), ' — ', imp.s.detail, ' ',
+        h('button', { className: 'btn bxs btnp', onClick: runImp }, isAr ? 'استيراد' : 'Import'), ' ', h('button', { className: 'btn bxs btng', onClick: () => setImp(null) }, isAr ? 'إلغاء' : 'Cancel'))),
     h('div', { className: 'card', style: { padding: 14, marginBottom: 12 } },
       h('h4', { style: { marginTop: 0 } }, editing ? (isAr ? 'تعديل مجموعة' : 'Edit group') : (isAr ? 'مجموعة جديدة' : 'New group')),
       h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
@@ -7304,7 +7393,9 @@ function OnlineClasses({ data, user, lang }) {
       h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 } },
         h('select', { value: curCls, onChange: e => setCls(e.target.value) }, classes.map(c => h('option', { key: c }, c))),
         ((data.onlineClasses || {})[hubKey(curCls)] || {}).link ? h('a', { href: data.onlineClasses[hubKey(curCls)].link, target: '_blank', rel: 'noopener noreferrer', className: 'btn bsm btns' }, isAr ? '🖥️ رابط الفصل' : '🖥️ Class link') : null,
-        h('span', { style: { fontSize: 12, color: '#64748b' } }, isAr ? '🎥 اضغط اسم المعلم لدخول حصته على Zoom' : '🎥 Tap a teacher\'s name to join his Zoom lesson')),
+        Object.keys(data.zoomLinks || {}).length
+          ? h('span', { style: { fontSize: 12, color: '#64748b' } }, isAr ? '🎥 اضغط اسم المعلم الأزرق لدخول حصته على Zoom' : '🎥 Tap a blue teacher name to join his Zoom lesson')
+          : h('span', { style: { fontSize: 12, color: '#b45309', background: '#fff7ed', padding: '4px 8px', borderRadius: 6 } }, isAr ? '⚠️ لم تُحمَّل روابط Zoom بعد — من "إدارة واستيراد" ارفع ملف التحديث أو ملف Synchronous learning tracker' : '⚠️ No Zoom links loaded yet — upload the Update pack or the Synchronous learning tracker in "Edit & import" (or Settings ▸ Import Hub)')),
       grid(ttAll.filter(r => r.cls === curCls), c => h('div', null, h('b', null, c.subject || '—'), c.teacher ? h('div', null, hubTeacherLinks(data, c.teacher, h)) : null), admin)),
     sub === 'teacher' && h('div', { className: 'card', style: { padding: 12 } },
       h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 } },
@@ -7459,7 +7550,7 @@ function hubBuildPlan(wb, data, houses, opts) {
   if (staffRows.length) {
     const upd = {}; const removed = [], kept = [];
     const listed = new Set(hubSheetRows(wb, 'Remove').map(r => hubNorm(r['Name'] || r['Teacher'] || '')).filter(Boolean));
-    const NOT_PERSON = /^(lab\s*\d*|ict\s*lab.*|.*\blab\s*\d+|library|court\s*\d*|computer|environmental|counsel+or|g\.?\s*p\.?|h\.?\s*art|m\.?\s*s\.?|co|tba|tbc|new\s.*teacher.*|room.*|hall|gym|canteen|—|-)$/i;
+    const NOT_PERSON = HUB_NOT_PERSON;
     Object.values(data.teachers || {}).forEach(tr => {
       if (!tr || !tr.id || matchedIds['teachers/' + tr.id]) return;
       const n = String(tr.name || '').trim();
@@ -7977,6 +8068,158 @@ function NurseImportBtn({ data, user, isAr }) {
 }
 
 
+// ═════════════════════════════════════════ TEACHER DUTIES ▸ Duty Check (v3.2)
+// Same data as before: teacherDutyChecks/{date}/{tid}/statuses[] (ClassOnTime, ClassLate, ClassAbsent, ClassExcused, Meeting…, Event…)
+// and teacherAssemblyChecks/{date}/{tid} = OnTime | Late | Absent | Excused.  One choice per column.
+const DUTY_COLS = [
+  { id: 'Class', en: 'Class', ar: 'الحصة' }, { id: 'Meeting', en: 'Meeting', ar: 'الاجتماع' },
+  { id: 'Event', en: 'Event', ar: 'الفعالية' }, { id: 'Assembly', en: 'Assembly', ar: 'الطابور' },
+];
+const DUTY_KEYS = [
+  { k: 'P', v: 'OnTime', en: 'Present / on time', ar: 'حاضر في الوقت', bg: '#16a34a' },
+  { k: 'L', v: 'Late', en: 'Late', ar: 'متأخر', bg: '#d97706' },
+  { k: 'A', v: 'Absent', en: 'Absent', ar: 'غائب', bg: '#dc2626' },
+  { k: 'E', v: 'Excused', en: 'Excused', ar: 'بعذر', bg: '#2563eb' },
+];
+function DutyCheckQuick({ data, teachers, user, isAr }) {
+  const h = React.createElement;
+  const [date, setDate] = React.useState(hubToday());
+  const [q, setQ] = React.useState('');
+  const [fG, setFG] = React.useState('');
+  const [fS, setFS] = React.useState('');
+  const day = ((data.teacherDutyChecks || {})[date]) || {};
+  const asm = ((data.teacherAssemblyChecks || {})[date]) || {};
+  const statusesOf = tid => { const v = day[tid]; return Array.isArray(v) ? v : (v && Array.isArray(v.statuses) ? v.statuses : (v && typeof v === 'object' && v.statuses ? Object.values(v.statuses) : [])); };
+  const valOf = (tid, col) => col === 'Assembly' ? (asm[tid] || '') : ((statusesOf(tid).find(s => s.startsWith(col)) || '').slice(col.length));
+  let upd = {};
+  const setVal = (tid, col, v, bulk) => {
+    if (!bulk) upd = {};
+    const cur = valOf(tid, col);
+    const next = cur === v && !bulk ? '' : v;
+    if (col === 'Assembly') upd[`/btpro/teacherAssemblyChecks/${date}/${tid}`] = next || null;
+    else { const keep = statusesOf(tid).filter(s => !s.startsWith(col)); const arr = next ? keep.concat(col + next) : keep; upd[`/btpro/teacherDutyChecks/${date}/${tid}/statuses`] = arr.length ? arr : null; }
+    if (!bulk) { db.ref('/').update(upd); upd = {}; }
+  };
+  const shown = teachers.filter(t => (!q.trim() || t.name.toLowerCase().includes(q.trim().toLowerCase()))
+    && (!fG || (t.ttGrades || []).includes(+fG)) && (!fS || (t.ttSubjects || []).includes(fS)));
+  const allOnTime = col => {
+    if (!window.confirm(isAr ? `وضع "P" لكل المعلمين المعروضين (${shown.length}) في ${col}؟` : `Mark all ${shown.length} teachers shown as P (on time) for ${col}? Teachers already marked keep their mark.`)) return;
+    upd = {}; shown.forEach(t => { if (!valOf(t.id, col)) setVal(t.id, col, 'OnTime', true); });
+    if (Object.keys(upd).length) db.ref('/').update(upd); upd = {};
+  };
+  const clearCol = col => {
+    if (!window.confirm(isAr ? `مسح ${col} لهذا اليوم؟` : `Clear ${col} for ${date} (teachers shown)?`)) return;
+    upd = {}; shown.forEach(t => { if (valOf(t.id, col)) { if (col === 'Assembly') upd[`/btpro/teacherAssemblyChecks/${date}/${t.id}`] = null; else { const keep = statusesOf(t.id).filter(s => !s.startsWith(col)); upd[`/btpro/teacherDutyChecks/${date}/${t.id}/statuses`] = keep.length ? keep : null; } } });
+    if (Object.keys(upd).length) db.ref('/').update(upd);
+  };
+  const count = (col, v) => teachers.filter(t => valOf(t.id, col) === v).length;
+  const grades = [...new Set(teachers.flatMap(t => t.ttGrades || []))].sort((a, b) => a - b);
+  const subjects = HUB_SUBJECTS.filter(s => teachers.some(t => (t.ttSubjects || []).includes(s)));
+  const exportX = () => {
+    const rows = shown.map(t => { const o = { Teacher: t.name, Grades: (t.ttGrades || []).join(', '), Subjects: (t.ttSubjects || []).join(', ') }; DUTY_COLS.forEach(c => { const v = valOf(t.id, c.id); o[c.en] = (DUTY_KEYS.find(k => k.v === v) || {}).k || ''; }); o.Note = (day[t.id] && day[t.id].note) || ''; return o; });
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Duty check'); XLSX.writeFile(wb, `duty-check-${date}.xlsx`);
+  };
+  const lab = (txt, el) => h('label', { style: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#64748b', fontWeight: 600 } }, txt, el);
+  return h('div', null,
+    h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 10 } },
+      lab(isAr ? 'التاريخ' : 'Date', h('input', { type: 'date', value: date, onChange: e => setDate(e.target.value) })),
+      lab(isAr ? 'بحث بالاسم' : 'Search by name', h('input', { value: q, onChange: e => setQ(e.target.value), placeholder: isAr ? 'اسم المعلم…' : 'Teacher name…' })),
+      lab(isAr ? 'الصف' : 'Grade', h('select', { value: fG, onChange: e => setFG(e.target.value) }, h('option', { value: '' }, isAr ? 'كل الصفوف' : 'All grades'), grades.map(g => h('option', { key: g, value: g }, 'G' + g)))),
+      lab(isAr ? 'المادة / القسم' : 'Subject / department', h('select', { value: fS, onChange: e => setFS(e.target.value) }, h('option', { value: '' }, isAr ? 'كل المواد' : 'All subjects'), subjects.map(s => h('option', { key: s }, s)))),
+      (q || fG || fS) && h('button', { className: 'btn bsm btng', onClick: () => { setQ(''); setFG(''); setFS(''); } }, '✕'),
+      h('button', { className: 'btn bsm btng', onClick: exportX }, '📊 Excel')),
+    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 10, marginBottom: 10 } },
+      DUTY_COLS.map(c => h('div', { key: c.id, className: 'card', style: { padding: 10 } },
+        h('b', null, isAr ? c.ar : c.en),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' } }, DUTY_KEYS.map(k => h('span', { key: k.k, style: { fontSize: 13 } }, h('b', { style: { color: k.bg } }, k.k), ' ', count(c.id, k.v))))))),
+    h('div', { style: { fontSize: 12, color: '#334155', marginBottom: 6, display: 'flex', gap: 12, flexWrap: 'wrap' } }, DUTY_KEYS.map(k => h('span', { key: k.k }, h('b', { style: { color: k.bg } }, k.k), ' = ', isAr ? k.ar : k.en)), h('span', { style: { color: '#64748b' } }, isAr ? '· اضغط مرة ثانية للإلغاء' : '· tap again to clear')),
+    h('div', { className: 'card', style: { padding: 6, overflowX: 'auto' } }, h('table', { className: 'tbl' },
+      h('thead', null, h('tr', null,
+        h('th', null, isAr ? 'المعلم' : 'Teacher'), h('th', null, isAr ? 'الصفوف' : 'Grades'), h('th', null, isAr ? 'المادة' : 'Subject'),
+        DUTY_COLS.map(c => h('th', { key: c.id, style: { textAlign: 'center' } }, isAr ? c.ar : c.en, h('div', { style: { display: 'flex', gap: 3, justifyContent: 'center', marginTop: 3 } },
+          h('button', { className: 'btn bxs btns', title: isAr ? 'الكل في الوقت' : 'All on time', onClick: () => allOnTime(c.id) }, '✓ ', isAr ? 'الكل' : 'All P'),
+          h('button', { className: 'btn bxs btng', title: isAr ? 'مسح' : 'Clear', onClick: () => clearCol(c.id) }, '↺')))),
+        h('th', null, isAr ? 'ملاحظة' : 'Note'))),
+      h('tbody', null, shown.map(t => h('tr', { key: t.id },
+        h('td', null, h('b', null, t.name), t.email ? null : h('div', { style: { fontSize: 10, color: '#b45309' } }, isAr ? 'بدون بريد' : 'no email')),
+        h('td', { style: { fontSize: 12 } }, (t.ttGrades || []).map(g => 'G' + g).join(', ') || '—'),
+        h('td', { style: { fontSize: 12 } }, (t.ttSubjects || []).join(', ') || '—'),
+        DUTY_COLS.map(c => { const v = valOf(t.id, c.id); return h('td', { key: c.id, style: { textAlign: 'center' } },
+          h('div', { style: { display: 'inline-flex', border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden' } }, DUTY_KEYS.map(k => h('button', { key: k.k, title: isAr ? k.ar : k.en, onClick: () => setVal(t.id, c.id, k.v),
+            style: { minWidth: 32, padding: '6px 7px', border: 'none', borderInlineEnd: '1px solid #e2e8f0', cursor: 'pointer', fontWeight: 800, fontSize: 13, background: v === k.v ? k.bg : '#fff', color: v === k.v ? '#fff' : k.bg } }, k.k)))); }),
+        h('td', null, h('input', { key: date + t.id, defaultValue: (day[t.id] && day[t.id].note) || '', placeholder: '…', style: { fontSize: 12, minWidth: 110 }, onBlur: e => { if (e.target.value !== ((day[t.id] && day[t.id].note) || '')) db.ref(`/btpro/teacherDutyChecks/${date}/${t.id}/note`).set(e.target.value || null); } })))),
+        shown.length === 0 && h('tr', null, h('td', { colSpan: 8, style: { textAlign: 'center', color: '#94a3b8', padding: 20 } }, isAr ? 'لا يوجد معلمون بهذا الفلتر' : 'No teachers match these filters'))))));
+}
+
+// ═════════════════════════════════════════ TEACHER DUTIES ▸ Positives (v3.2) — log, edit (window), delete, filter, export
+function TDPositivesPlus({ data, teachers, user, isAr }) {
+  const h = React.createElement;
+  const posList = getTypeList(data, 'teacherPositiveTypes', TPOS_TYPES);
+  const canManage = isManagerRole(user && user.role);
+  const blank = { teacherId: '', type: (posList[0] || {}).v || '', name: '', note: '', date: hubToday() };
+  const [f, setF] = React.useState(blank);
+  const [ed, setEd] = React.useState(null);
+  const [fT, setFT] = React.useState(''); const [fTy, setFTy] = React.useState(''); const [q, setQ] = React.useState('');
+  const [from, setFrom] = React.useState(''); const [to, setTo] = React.useState('');
+  const [manage, setManage] = React.useState(false);
+  const tName = id => (hubPersonOf(teachers, id) || {}).name || ((data.teachers || {})[id] || (data.staff || {})[id] || {}).name || '—';
+  const tyOf = v => posList.find(x => x.v === v) || { v, label: { en: v, ar: v }, icon: '⭐' };
+  const all = Object.values(data.teacherPositives || {}).filter(p => p && p.id).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  const dOf = p => p.date || (p.timestamp ? new Date(p.timestamp).toISOString().slice(0, 10) : '');
+  const shown = all.filter(p => (!fT || (hubPersonOf(teachers, fT) || { ids: [fT] }).ids.includes(p.teacherId)) && (!fTy || p.type === fTy)
+    && (!q.trim() || (tName(p.teacherId) + ' ' + (p.name || '') + ' ' + (p.note || '')).toLowerCase().includes(q.trim().toLowerCase()))
+    && (!from || dOf(p) >= from) && (!to || dOf(p) <= to));
+  const save = (r, isNew) => {
+    if (!r.teacherId) { alert(isAr ? 'اختر معلماً' : 'Select a teacher'); return false; }
+    if (r.type === 'initiative' && !String(r.name || '').trim()) { alert(isAr ? 'أدخل اسم المبادرة' : 'Enter the initiative name'); return false; }
+    const ts = r.date ? hubTs(r.date, '09:00') : Date.now();
+    if (isNew) { const id = uid(); db.ref(`/btpro/teacherPositives/${id}`).set({ id, teacherId: r.teacherId, type: r.type, name: r.type === 'initiative' ? r.name : '', note: r.note || '', loggedBy: user.name || '', timestamp: ts, date: r.date }); }
+    else db.ref(`/btpro/teacherPositives/${r.id}`).update({ teacherId: r.teacherId, type: r.type, name: r.type === 'initiative' ? (r.name || '') : '', note: r.note || '', timestamp: ts, date: r.date, editedBy: user.name || '', editedAt: Date.now() });
+    return true;
+  };
+  const del = p => { if (window.confirm(isAr ? 'حذف هذا التقدير؟' : 'Delete this recognition?')) db.ref(`/btpro/teacherPositives/${p.id}`).remove(); };
+  const exportX = () => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(shown.map(p => ({ Date: dOf(p), Teacher: tName(p.teacherId), Type: tyOf(p.type).label.en, Initiative: p.name || '', Note: p.note || '', By: p.loggedBy || '' }))), 'Positives'); XLSX.writeFile(wb, `teacher-positives-${hubToday()}.xlsx`); };
+  const lab = (txt, el) => h('label', { style: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#64748b', fontWeight: 600 } }, txt, el);
+  const form = (r, set) => h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 10 } },
+    lab(isAr ? 'المعلم' : 'Teacher', h('select', { value: r.teacherId, onChange: e => set(Object.assign({}, r, { teacherId: e.target.value })) }, h('option', { value: '' }, isAr ? 'اختر…' : 'Select…'),
+      teachers.map(t => h('option', { key: t.id, value: t.id }, t.name)), r.teacherId && !hubPersonOf(teachers, r.teacherId) ? h('option', { value: r.teacherId }, tName(r.teacherId)) : null)),
+    lab(isAr ? 'النوع' : 'Type', h('select', { value: r.type, onChange: e => set(Object.assign({}, r, { type: e.target.value })) }, posList.map(x => h('option', { key: x.v, value: x.v }, `${x.icon || ''} ${isAr ? x.label.ar : x.label.en}`)))),
+    lab(isAr ? 'التاريخ' : 'Date', h('input', { type: 'date', value: r.date || '', onChange: e => set(Object.assign({}, r, { date: e.target.value })) })),
+    r.type === 'initiative' && lab(isAr ? 'اسم المبادرة' : 'Initiative name', h('input', { value: r.name || '', onChange: e => set(Object.assign({}, r, { name: e.target.value })) })),
+    h('div', { style: { gridColumn: '1/-1' } }, lab(isAr ? 'ملاحظة' : 'Note / details', h('input', { value: r.note || '', onChange: e => set(Object.assign({}, r, { note: e.target.value })) }))));
+  return h('div', null,
+    h('div', { className: 'card', style: { padding: 14, marginBottom: 12 } },
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } }, h('b', null, '🌟 ', isAr ? 'تسجيل تقدير' : 'Log recognition'),
+        canManage && h('button', { className: 'btn bxs btng', onClick: () => setManage(true) }, '⚙️ ', isAr ? 'تعديل الأنواع' : 'Manage types')),
+      form(f, setF),
+      h('button', { className: 'btn bsm btns', style: { marginTop: 10 }, onClick: () => { if (save(f, true)) setF(Object.assign({}, blank, { teacherId: '' })); } }, '+ ', isAr ? 'تسجيل' : 'Log')),
+    h('div', { className: 'card', style: { padding: 12 } },
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginBottom: 10, alignItems: 'end' } },
+        lab(isAr ? 'المعلم' : 'Teacher', h('select', { value: fT, onChange: e => setFT(e.target.value) }, h('option', { value: '' }, isAr ? 'الكل' : 'All teachers'), teachers.map(t => h('option', { key: t.id, value: t.id }, t.name)))),
+        lab(isAr ? 'النوع' : 'Type', h('select', { value: fTy, onChange: e => setFTy(e.target.value) }, h('option', { value: '' }, isAr ? 'الكل' : 'All types'), posList.map(x => h('option', { key: x.v, value: x.v }, isAr ? x.label.ar : x.label.en)))),
+        lab(isAr ? 'بحث' : 'Search', h('input', { value: q, onChange: e => setQ(e.target.value), placeholder: '…' })),
+        lab(isAr ? 'من' : 'From', h('input', { type: 'date', value: from, onChange: e => setFrom(e.target.value) })),
+        lab(isAr ? 'إلى' : 'To', h('input', { type: 'date', value: to, onChange: e => setTo(e.target.value) })),
+        h('button', { className: 'btn bsm btng', onClick: exportX }, '📊 Excel')),
+      h('div', { style: { fontSize: 12, color: '#64748b', marginBottom: 6 } }, `${shown.length} ${isAr ? 'سجل' : 'entries'}`),
+      h('div', { style: { overflowX: 'auto' } }, h('table', { className: 'tbl' },
+        h('thead', null, h('tr', null, ['', isAr ? 'التاريخ' : 'Date', isAr ? 'المعلم' : 'Teacher', isAr ? 'النوع' : 'Type', isAr ? 'التفاصيل' : 'Details', isAr ? 'بواسطة' : 'By'].map((x, i) => h('th', { key: i }, x)))),
+        h('tbody', null, shown.slice(0, 300).map(p => { const ty = tyOf(p.type); return h('tr', { key: p.id },
+          h('td', { style: { whiteSpace: 'nowrap' } }, h('button', { className: 'btn bxs btnp', title: isAr ? 'تعديل' : 'Edit', onClick: () => setEd(Object.assign({}, p, { date: dOf(p) })) }, '✏️'), ' ', canManage && h('button', { className: 'btn bxs btnd', title: isAr ? 'حذف' : 'Delete', onClick: () => del(p) }, '🗑')),
+          h('td', { style: { whiteSpace: 'nowrap' } }, dOf(p)), h('td', null, h('b', null, tName(p.teacherId))),
+          h('td', null, h('span', { className: 'badge bg' }, ty.icon || '⭐', ' ', isAr ? ty.label.ar : ty.label.en)),
+          h('td', null, [p.name, p.note].filter(Boolean).join(' — ') || '—'), h('td', { style: { fontSize: 12, color: '#64748b' } }, p.loggedBy || '')); }))))),
+    ed && h('div', { className: 'mov', onClick: e => { if (e.target === e.currentTarget) setEd(null); } },
+      h('div', { className: 'modal', style: { maxWidth: 560 } },
+        h('div', { className: 'mhd' }, h('h3', null, '✏️ ', isAr ? 'تعديل التقدير' : 'Edit recognition'), h('button', { className: 'btn btng bxs', onClick: () => setEd(null) }, '✕')),
+        h('div', { className: 'mbd' }, form(ed, setEd)),
+        h('div', { className: 'mft' },
+          canManage && h('button', { className: 'btn btnd', onClick: () => { del(ed); setEd(null); } }, '🗑 ', isAr ? 'حذف' : 'Delete'),
+          h('button', { className: 'btn btng', onClick: () => setEd(null) }, isAr ? 'إلغاء' : 'Cancel'),
+          h('button', { className: 'btn btnp', onClick: () => { if (save(ed, false)) setEd(null); } }, '💾 ', isAr ? 'حفظ التعديل' : 'Save changes')))),
+    manage && h(TypeListManager, { data, configKey: 'teacherPositiveTypes', defaults: TPOS_TYPES, title: isAr ? 'تعديل أنواع التقدير' : 'Manage Recognition Types', isAr, hasPositive: false, onClose: () => setManage(false) }));
+}
+
 // ═════════════════════════════════════════ CLASSROOM CHECK — quick layout (v3.1)
 // Same data as before: classroomChecks/{date}/G{grade}_{Colour}/{checkpoint}/{criterion} = 100 (✓) | 0 (✗); partial % from the old screen still show.
 function ClassroomCheckQuick({ data, user, clsCols, lang }) {
@@ -8003,9 +8246,10 @@ function ClassroomCheckQuick({ data, user, clsCols, lang }) {
     const v = val(k, cr);
     const next = v == null ? 100 : v >= 100 ? 0 : null;           // tap: ✓ → ✗ → empty
     const base = `/btpro/classroomChecks/${date}/${k}/${cp}`;
-    db.ref('/').update({ [`${base}/${cr}`]: next, [`${base}/by`]: user.name || '', [`${base}/at`]: Date.now() });
+    db.ref('/').update({ [`${base}/${cr}`]: next, [`${base}/_by`]: user.name || '', [`${base}/_at`]: Date.now() });
   };
-  const rowAll = (k, v) => { const base = `/btpro/classroomChecks/${date}/${k}/${cp}`; const u = { [`${base}/by`]: user.name || '', [`${base}/at`]: Date.now() }; CR.forEach(c => { u[`${base}/${c.id}`] = v; }); db.ref('/').update(u); };
+  const setPct = (k, cr, v) => { const base = `/btpro/classroomChecks/${date}/${k}/${cp}`; db.ref('/').update({ [`${base}/${cr}`]: v, [`${base}/_by`]: user.name || '', [`${base}/_at`]: Date.now() }); };
+  const rowAll = (k, v) => { const base = `/btpro/classroomChecks/${date}/${k}/${cp}`; const u = { [`${base}/_by`]: user.name || '', [`${base}/_at`]: Date.now(), [`${base}/by`]: null, [`${base}/at`]: null }; CR.forEach(c => { u[`${base}/${c.id}`] = v; }); db.ref('/').update(u); };
   const score = k => { const vs = CR.map(c => val(k, c.id)).filter(v => v != null); return vs.length ? Math.round(vs.reduce((a, b) => a + b, 0) / vs.length) : null; };
   const box = v => v == null ? h('span', { style: { display: 'inline-block', width: 30, height: 30, border: '2px solid #cbd5e1', borderRadius: 6 } })
     : v >= 100 ? h('span', { style: { display: 'inline-flex', width: 30, height: 30, borderRadius: 6, background: '#16a34a', color: '#fff', alignItems: 'center', justifyContent: 'center', fontWeight: 800 } }, '✓')
@@ -8013,7 +8257,7 @@ function ClassroomCheckQuick({ data, user, clsCols, lang }) {
     : h('span', { style: { display: 'inline-flex', minWidth: 30, height: 30, borderRadius: 6, background: '#f59e0b', color: '#fff', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 } }, v + '%');
   const exportX = () => {
     const out = [];
-    rows.forEach(r => CPS.forEach(c => { const o = { Date: date, Class: r.code, Checkpoint: c.l }; CR.forEach(x => { const v = ((day[r.key] || {})[c.id] || {})[x.id]; o[x.l] = v == null ? '' : (v >= 100 ? '✓' : v <= 0 ? '✗' : v + '%'); }); o['Checked by'] = ((day[r.key] || {})[c.id] || {}).by || ''; o.Note = ((day[r.key] || {})[c.id] || {}).notes || ''; out.push(o); }));
+    rows.forEach(r => CPS.forEach(c => { const o = { Date: date, Class: r.code, Checkpoint: c.l }; CR.forEach(x => { const v = ((day[r.key] || {})[c.id] || {})[x.id]; o[x.l] = v == null ? '' : (v >= 100 ? '✓' : v <= 0 ? '✗' : v + '%'); }); o['Checked by'] = ((day[r.key] || {})[c.id] || {})._by || ((day[r.key] || {})[c.id] || {}).by || ''; o.Note = ((day[r.key] || {})[c.id] || {}).notes || ''; out.push(o); }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Classroom check'); XLSX.writeFile(wb, `classroom-check-${date}.xlsx`);
   };
   return h('div', null,
@@ -8022,14 +8266,21 @@ function ClassroomCheckQuick({ data, user, clsCols, lang }) {
       h('label', { style: { display: 'flex', flexDirection: 'column', fontSize: 11, fontWeight: 600, color: '#64748b' } }, isAr ? 'الصف' : 'Grade', h('select', { value: grade, onChange: e => setGrade(e.target.value) }, h('option', { value: 'all' }, isAr ? 'كل الصفوف' : 'All grades'), GRADES.map(g => h('option', { key: g, value: g }, 'Grade ' + g)))),
       h('div', { style: { display: 'flex', gap: 4 } }, CPS.map(c => h('button', { key: c.id, className: `btn bsm ${cp === c.id ? 'btnp' : 'btng'}`, onClick: () => setCp(c.id) }, '⏰ ', c.l))),
       h('button', { className: 'btn bsm btng', onClick: exportX }, '📊 Excel')),
-    h('div', { style: { fontSize: 12, color: '#64748b', marginBottom: 6 } }, isAr ? 'اضغط المربع: ✓ مرة، ✗ مرتين، فارغ ثلاث مرات.' : 'Tap a box: once ✓ · twice ✗ · three times clears it.'),
+    h('div', { style: { fontSize: 12, color: '#64748b', marginBottom: 6 } }, isAr ? 'اضغط المربع: ✓ مرة، ✗ مرتين، فارغ ثلاث مرات — أو حرّك الشريط لنسبة 0–100%.' : 'Tap a box: once ✓ (100%) · twice ✗ (0%) · three times clears it — or slide the bar for 25 / 50 / 75%.'),
+    (() => { const sc = rows.map(r => score(r.key)).filter(x => x != null); const avg = sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null;
+      return h('div', { className: 'card', style: { padding: 10, marginBottom: 10, display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' } },
+        h('div', null, h('div', { style: { fontSize: 11, color: '#64748b' } }, (CPS.find(c => c.id === cp) || {}).l + (isAr ? ' — المتوسط' : ' — overall')), h('div', { style: { fontSize: 24, fontWeight: 800, color: avg == null ? '#94a3b8' : avg >= 80 ? '#15803d' : avg >= 50 ? '#b45309' : '#b91c1c' } }, avg == null ? '—' : avg + '%')),
+        h('div', { style: { fontSize: 12, color: '#64748b' } }, `${sc.length} / ${rows.length} ${isAr ? 'فصل مفحوص' : 'classes checked'}`),
+        CR.map(c => { const vs = rows.map(r => val(r.key, c.id)).filter(x => x != null); const a = vs.length ? Math.round(vs.reduce((x, y) => x + y, 0) / vs.length) : null; return h('span', { key: c.id, style: { fontSize: 12 } }, c.ic, ' ', c.l, ': ', h('b', null, a == null ? '—' : a + '%')); })); })(),
     h('div', { className: 'card', style: { padding: 8, overflowX: 'auto' } }, h('table', { className: 'tbl', style: { textAlign: 'center' } },
       h('thead', null, h('tr', null, h('th', { style: { textAlign: 'start' } }, isAr ? 'الفصل' : 'Class'), CR.map(c => h('th', { key: c.id, style: { textAlign: 'center', fontSize: 11 } }, c.ic, h('br'), c.l)), h('th', null, '%'), h('th', null, ''), h('th', { style: { textAlign: 'start' } }, isAr ? 'ملاحظة' : 'Note'))),
       h('tbody', null, rows.map(r => {
-        const sc = score(r.key); const meta = (day[r.key] || {})[cp] || {};
+        const sc = score(r.key); const meta = (day[r.key] || {})[cp] || {}; const who = meta._by || meta.by;
         return h('tr', { key: r.key },
-          h('td', { style: { textAlign: 'start' } }, h('b', null, r.code), meta.by ? h('div', { style: { fontSize: 10, color: '#94a3b8' } }, meta.by) : null),
-          CR.map(c => h('td', { key: c.id, onClick: () => cycle(r.key, c.id), style: { cursor: 'pointer', padding: 4 } }, box(val(r.key, c.id)))),
+          h('td', { style: { textAlign: 'start' } }, h('b', null, r.code), who ? h('div', { style: { fontSize: 10, color: '#94a3b8' } }, who) : null),
+          CR.map(c => { const v = val(r.key, c.id); return h('td', { key: c.id, style: { padding: 4, minWidth: 92 } },
+            h('div', { onClick: () => cycle(r.key, c.id), style: { cursor: 'pointer' } }, box(v)),
+            h('input', { type: 'range', min: 0, max: 100, step: 25, value: v == null ? 0 : v, onChange: e => setPct(r.key, c.id, +e.target.value), style: { width: 80, opacity: v == null ? 0.35 : 1 }, title: (v == null ? '—' : v + '%') })); }),
           h('td', null, sc == null ? '—' : h('b', { style: { color: sc >= 80 ? '#15803d' : sc >= 50 ? '#b45309' : '#b91c1c' } }, sc + '%')),
           h('td', { style: { whiteSpace: 'nowrap' } }, h('button', { className: 'btn bxs btns', title: 'All ✓', onClick: () => rowAll(r.key, 100) }, '✓✓'), ' ', h('button', { className: 'btn bxs btng', title: 'Clear', onClick: () => rowAll(r.key, null) }, '↺')),
           h('td', null, h('input', { key: date + r.key + cp, defaultValue: meta.notes || '', placeholder: '…', style: { fontSize: 12, minWidth: 120 }, onBlur: e => { if (e.target.value !== (meta.notes || '')) db.ref(`/btpro/classroomChecks/${date}/${r.key}/${cp}/notes`).set(e.target.value); } })));
@@ -12670,7 +12921,7 @@ function TDBookHWCheck({ data, teachers, user, isAr }) {
 function TeacherDuties({ data, sv, up, user, lang, L }) {
     const isAr = lang === 'ar';
     const [sub, setSub] = React.useState('duty');
-    const teachers = Object.values(data.teachers || {}).sort((a, b) => a.name.localeCompare(b.name));
+    const teachers = React.useMemo(() => hubOfficialTeachers(data), [data.teachers, data.staff, data.classTimetable]);
     const SUBS = [
         { id: 'duty', ic: '✅', lb: isAr ? 'المناوبة اليومية' : 'Duty Check' },
         { id: 'incidents', ic: '⚠️', lb: isAr ? 'الملاحظات' : 'Incidents' },
@@ -12683,11 +12934,11 @@ function TeacherDuties({ data, sv, up, user, lang, L }) {
             s.ic,
             " ",
             s.lb))),
-        sub === 'duty' && React.createElement(TDDutyCheck, { data: data, teachers: teachers, user: user, isAr: isAr }),
+        sub === 'duty' && React.createElement(DutyCheckQuick, { data: data, teachers: teachers, user: user, isAr: isAr }),
         sub === 'assembly' && React.createElement(TDAssemblyCheck, { data: data, teachers: teachers, user: user, isAr: isAr }),
         sub === 'schedule' && React.createElement(TDSchedule, { data: data, teachers: teachers, isAr: isAr }),
         sub === 'incidents' && React.createElement(TDIncidents, { data: data, teachers: teachers, user: user, isAr: isAr }),
-        sub === 'positives' && React.createElement(TDPositives, { data: data, teachers: teachers, user: user, isAr: isAr }),
+        sub === 'positives' && React.createElement(TDPositivesPlus, { data: data, teachers: teachers, user: user, isAr: isAr }),
         sub === 'overview' && React.createElement(TDOverview, { data: data, teachers: teachers, isAr: isAr, user: user }),
         sub === 'bookhw' && React.createElement(TDBookHWCheck, { data: data, teachers: teachers, user: user, isAr: isAr })));
 }
