@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>BehaviorTrack Pro · v3.3</title>
+<title>BehaviorTrack Pro · v3.4</title>
 <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js"></script>
 <!-- Babel pre-compiled -->
@@ -3553,7 +3553,7 @@ function App() {
                     user.name,
                     React.createElement("br", null),
                     React.createElement("span", { style: { opacity: 0.6, fontSize: 10 } }, roleLabel(data, user.role)),
-                    React.createElement("div", { title: 'Version of this index.html', style: { marginTop: 6, fontSize: 10, fontWeight: 700, color: '#86efac', letterSpacing: '0.3px' } }, 'v3.3 · 20 Dec 2026'))),
+                    React.createElement("div", { title: 'Version of this index.html', style: { marginTop: 6, fontSize: 10, fontWeight: 700, color: '#86efac', letterSpacing: '0.3px' } }, 'v3.4 · 20 Dec 2026'))),
             NAV.filter(s => s.sec !== '__settings__').map(s => (React.createElement("div", { className: "nsec", key: s.sec },
                 React.createElement("div", { className: "nlbl" }, s.sec),
                 s.items.map(i => (React.createElement("div", { key: i.id, className: `nitem ${tab === i.id ? 'active' : ''}`, onClick: () => { setTab(i.id); closeNav(); } },
@@ -4537,7 +4537,7 @@ function Login({ form, setForm, onLogin }) {
                 React.createElement("input", { type: "password", placeholder: "", value: form.pin || '', onChange: e => setForm(f => (Object.assign(Object.assign({}, f), { pin: e.target.value }))), onKeyDown: e => e.key === 'Enter' && handle(), autoComplete: "current-password", style: { width: '100%' } })),
             err && React.createElement("div", { style: { color: '#dc2626', fontSize: 12, marginBottom: 10, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, padding: '6px 10px' } }, err),
             React.createElement("button", { className: "btn btnp", style: { width: '100%', opacity: loading ? 0.6 : 1 }, onClick: handle, disabled: loading }, loading ? 'Signing in…' : 'Sign In →'),
-            React.createElement("div", { style: { marginTop: 16, fontSize: 11, color: '#94a3b8', textAlign: 'center', lineHeight: 1.5 } }, "Sign in with your full name or your school email \u00B7 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0627\u0633\u0645 \u0623\u0648 \u0627\u0644\u0628\u0631\u064A\u062F \u00B7 v3.3 · 20 Dec 2026"))));
+            React.createElement("div", { style: { marginTop: 16, fontSize: 11, color: '#94a3b8', textAlign: 'center', lineHeight: 1.5 } }, "Sign in with your full name or your school email \u00B7 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0627\u0633\u0645 \u0623\u0648 \u0627\u0644\u0628\u0631\u064A\u062F \u00B7 v3.4 · 20 Dec 2026"))));
 }
 function AUBar({ au, data }) {
     const now = Date.now();
@@ -7437,6 +7437,10 @@ function OnlineClasses({ data, user, lang }) {
           h('b', null, imp.file), imp.sections.map(s => h('div', { key: s.key, style: { fontSize: 12, marginTop: 4 } }, `• ${s.label}: ${Object.keys(s.updates).length} — ${s.detail}`)),
           h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } }, h('button', { className: 'btn bsm btnp', disabled: !!busy, onClick: runImp }, busy ? '⏳ ' + busy : (isAr ? 'استيراد' : 'Import')), h('button', { className: 'btn bsm btng', onClick: () => setImp(null) }, isAr ? 'إلغاء' : 'Cancel')))),
       h('div', { className: 'card', style: { padding: 14, marginBottom: 12 } },
+        h('h4', { style: { marginTop: 0 } }, '📄 ', isAr ? 'استيراد الجدول الإلكتروني من PDF' : 'Import the online timetable from PDF'),
+        h('div', { style: { fontSize: 13, color: '#475569', lineHeight: 1.6, marginBottom: 8 } }, isAr ? 'نفس القارئ الذكي لجداول المعلمين: ارفع ملفاً أو أكثر (جداول فصول و/أو معلمين)، راجع الأيام لكل صفحة، ثم احفظ. لا يغيّر جداول المعلمين ولا روابط Zoom.' : 'Same smart reader as Teachers Schedules: upload one or more PDFs (class and/or teacher timetables), check each page day by day, then save. Teachers Schedules and Zoom links are not changed.'),
+        h(TimetablePdfImport, { data, user, isAr, target: 'online' })),
+      h('div', { className: 'card', style: { padding: 14, marginBottom: 12 } },
         h('h4', { style: { marginTop: 0 } }, '🔁 ', isAr ? 'استبدال معلم في الجدول' : 'Replace a teacher in the timetable'),
         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
           h('select', { value: repl.from, onChange: e => setRepl(Object.assign({}, repl, { from: e.target.value })) }, h('option', { value: '' }, isAr ? 'المعلم الحالي' : 'Current teacher'), teacherNames.map(n => h('option', { key: n }, n))),
@@ -8329,6 +8333,16 @@ function hubParseTimetablePage(items, nameOf) {
   if (!out.entries.length) out.warnings.push('no lessons found');
   return out;
 }
+// a name whose family name is the person's email name (e.g. "Hisham Alaysuy" → h.alaysuy@ → Hisham Alesawey); unique hits only
+function hubEmailMatch(name, people) {
+  const w = String(name || '').trim().split(/\s+/); if (w.length < 2) return null;
+  const plain = x => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+  const last = plain(w[w.length - 1]); const first = hubNorm(w[0])[0];
+  if (!last || last.length < 4) return null;
+  const hits = people.filter(p => p.email && hubNorm(p.name)[0] === first &&
+    String(p.email).split('@')[0].toLowerCase().split(/[._\-\d]+/).some(t => t.length >= 4 && plain(t) === last));
+  return hits.length === 1 ? hits[0] : null;
+}
 // whole PDF (pdf.js document) → { pages:[{entity,kind,count,byDay}], entries, unknownNames }
 async function hubReadTimetablePdf(doc, data) {
   const people = typeof hubOfficialPeople === 'function' ? hubOfficialPeople(data || {}) : [];
@@ -8339,6 +8353,7 @@ async function hubReadTimetablePdf(doc, data) {
     if (exact[hubNorm(s)]) return exact[hubNorm(s)];
     const m = people.length ? hubMatchPerson(s, people) : null;
     if (m && m.person && m.score >= 3) return m.person.name;
+    const byMail = hubEmailMatch(s, people); if (byMail) return byMail.name;
     if (test) return null;
     unknown.add(s); return s;
   };
@@ -8358,13 +8373,13 @@ async function hubReadTimetablePdf(doc, data) {
 
 // ═════════════════════════════════════════ TEACHERS SCHEDULES ▸ Import PDF(s) (v3.3)
 const HUB_COLOUR = { B: 'Blue', G: 'Green', O: 'Orange', R: 'Red', P: 'Purple', Y: 'Yellow', W: 'White' };
-function TimetablePdfImport({ data, user, isAr, existing }) {
+function TimetablePdfImport({ data, user, isAr, existing, target }) {
+  const online = target === 'online';
   const h = React.createElement;
   const [res, setRes] = React.useState(null);      // { files, pages, entries, unknown }
   const [busy, setBusy] = React.useState('');
   const [map, setMap] = React.useState({});
   const [mode, setMode] = React.useState('smart');
-  const [alsoTT, setAlsoTT] = React.useState(true);
   const people = hubOfficialPeople(data || {});
   const onFiles = async e => {
     const files = [...(e.target.files || [])]; e.target.value = '';
@@ -8414,13 +8429,16 @@ function TimetablePdfImport({ data, user, isAr, existing }) {
     if (mode === 'replace' && !window.confirm(isAr ? 'سيتم حذف كل الجداول الحالية واستبدالها بهذه الملفات. متابعة؟' : 'This deletes ALL current schedules and replaces them with these files. Continue?')) return;
     setBusy(isAr ? 'حفظ…' : 'Saving…');
     const upd = {}; let removed = 0;
-    (existing || []).forEach(e0 => {
+    // remember the names unified in this window, so the next import maps them by itself
+    Object.entries(map).forEach(([raw, to]) => { if (!to) return; const pp = people.find(x => x.name === to); if (!pp || !pp._node || !pp.id) return;
+      const al = (pp.aliases || []).slice(); if (!al.some(a => hubNorm(a) === hubNorm(raw))) { al.push(raw); upd[`${pp._node}/${pp.id}/aliases`] = al.join('; '); } });
+    if (!online) (existing || []).forEach(e0 => {
       const hit = mode === 'replace' || (mode === 'smart' && (fileTeachers.has(hubNorm(stripYear(e0.teacher))) || fileClasses.has(String(e0.classGroup || '').toUpperCase())));
       if (hit && e0.id) { upd[`teacherSchedules2/${e0.id}`] = null; removed++; }
     });
-    atoms.forEach(a => { const id = 'pdf_' + hubHash([a.day, a.startMin, a.endMin, a.classGroup, a.teacher].join('|')); upd[`teacherSchedules2/${id}`] = { teacher: a.teacher, subject: a.subject, classGroup: a.classGroup, location: a.location, day: a.day, startMin: a.startMin, endMin: a.endMin, period: a.period, importedAt: Date.now(), source: 'pdf' }; });
+    if (!online) atoms.forEach(a => { const id = 'pdf_' + hubHash([a.day, a.startMin, a.endMin, a.classGroup, a.teacher].join('|')); upd[`teacherSchedules2/${id}`] = { teacher: a.teacher, subject: a.subject, classGroup: a.classGroup, location: a.location, day: a.day, startMin: a.startMin, endMin: a.endMin, period: a.period, importedAt: Date.now(), source: 'pdf' }; });
     let ttN = 0;
-    if (alsoTT) {   // Online & Class Timetable: one row per class lesson, co-teachers joined "A / B"
+    if (online) {   // Online & Class Timetable only: one row per class lesson, co-teachers joined "A / B"
       const byLesson = {};
       atoms.filter(a => /^\d{1,2}[A-Z]{1,2}$/i.test(a.classGroup)).forEach(a => {
         const k = [a.classGroup.toUpperCase(), a.day, a.startMin, a.endMin].join('|');
@@ -8430,7 +8448,7 @@ function TimetablePdfImport({ data, user, isAr, existing }) {
         if (a.location && !L.rooms.includes(a.location)) L.rooms.push(a.location);
       });
       const ttClasses = new Set(Object.values(byLesson).map(L => L.cls));
-      Object.entries(data.classTimetable || {}).forEach(([k, v]) => { if (v && ttClasses.has(String(v.cls).toUpperCase())) upd[`classTimetable/${k}`] = null; });
+      Object.entries(data.classTimetable || {}).forEach(([k, v]) => { if (v && (mode === 'replace' || (mode === 'smart' && ttClasses.has(String(v.cls).toUpperCase())))) { upd[`classTimetable/${k}`] = null; removed++; } });
       Object.values(byLesson).forEach(L => {
         const id = 'pdf_' + hubHash([L.cls, L.day, L.startMin].join('|'));
         const letter = L.cls.replace(/^\d+/, '');
@@ -8441,17 +8459,17 @@ function TimetablePdfImport({ data, user, isAr, existing }) {
     }
     await hubWrite(upd, (a, b) => setBusy(`${isAr ? 'حفظ' : 'Saving'} ${a}/${b}`));
     setBusy(''); setRes(null);
-    alert(`✅ ${atoms.length} ${isAr ? 'حصة محفوظة' : 'lessons saved'}${removed ? ` · ${removed} ${isAr ? 'قديمة استُبدلت' : 'old entries replaced'}` : ''}${alsoTT ? ` · ${ttN} ${isAr ? 'حصة في جدول الفصول' : 'class-timetable lessons'}` : ''}`);
+    alert(online ? `✅ ${ttN} ${isAr ? 'حصة في الجدول الإلكتروني' : 'online-timetable lessons saved'}${removed ? ` · ${removed} ${isAr ? 'قديمة استُبدلت' : 'old lessons replaced'}` : ''} · ${isAr ? 'روابط Zoom لم تتغير' : 'Zoom links unchanged'}`
+      : `✅ ${atoms.length} ${isAr ? 'حصة محفوظة' : 'lessons saved'}${removed ? ` · ${removed} ${isAr ? 'قديمة استُبدلت' : 'old entries replaced'}` : ''} · ${isAr ? 'الجدول الإلكتروني لم يتغير' : 'Online timetable not changed'}`);
   };
   const D = ['sun', 'mon', 'tue', 'wed', 'thu'];
-  const hasClass = res && res.pages.some(p0 => p0.kind === 'class');
   return h('span', null,
     h('label', { style: { padding: '7px 14px', background: '#16a34a', color: '#fff', borderRadius: 8, cursor: 'pointer', fontWeight: 600, fontSize: 13, display: 'inline-block' } },
-      busy && !res ? '⏳ ' + busy : (isAr ? '📤 استيراد PDF (ملف أو أكثر)' : '📤 Import PDF(s)'),
+      busy && !res ? '⏳ ' + busy : online ? (isAr ? '📤 استيراد الجدول الإلكتروني PDF' : '📤 Import online timetable PDF(s)') : (isAr ? '📤 استيراد PDF (ملف أو أكثر)' : '📤 Import PDF(s)'),
       h('input', { type: 'file', accept: '.pdf', multiple: true, style: { display: 'none' }, onChange: onFiles, disabled: !!busy })),
     res && h('div', { className: 'mov', onClick: e => { if (e.target === e.currentTarget && !busy) setRes(null); } },
       h('div', { className: 'modal', style: { maxWidth: 860, width: '96%' } },
-        h('div', { className: 'mhd' }, h('h3', null, '📥 ', isAr ? 'مراجعة الجداول قبل الحفظ' : 'Check the timetables before saving'), h('button', { className: 'btn btng bxs', onClick: () => setRes(null) }, '✕')),
+        h('div', { className: 'mhd' }, h('h3', null, '📥 ', online ? (isAr ? 'الجدول الإلكتروني — مراجعة قبل الحفظ' : 'Online timetable — check before saving') : (isAr ? 'مراجعة الجداول قبل الحفظ' : 'Check the timetables before saving')), h('button', { className: 'btn btng bxs', onClick: () => setRes(null) }, '✕')),
         h('div', { className: 'mbd', style: { maxHeight: '70vh', overflowY: 'auto' } },
           h('div', { style: { fontSize: 13, marginBottom: 8 } }, h('b', null, res.files.join(', ')), ` — ${res.pages.length} ${isAr ? 'صفحة' : 'pages'} · ${res.entries.length} ${isAr ? 'حصة' : 'lessons'}`),
           h('table', { className: 'tbl', style: { fontSize: 12 } },
@@ -8468,9 +8486,11 @@ function TimetablePdfImport({ data, user, isAr, existing }) {
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 } },
             h('b', null, isAr ? 'طريقة الحفظ' : 'How to save'),
             [['smart', isAr ? 'تحديث المعلمين والفصول الموجودين في هذه الملفات فقط (موصى به)' : 'Update only the teachers and classes in these files (recommended)'],
-             ['replace', isAr ? 'استبدال كل الجداول بهذه الملفات' : 'Replace ALL schedules with these files (use when uploading the full set)'],
+             ['replace', online ? (isAr ? 'استبدال كل الجدول الإلكتروني بهذه الملفات' : 'Replace the WHOLE online timetable with these files') : (isAr ? 'استبدال كل الجداول بهذه الملفات' : 'Replace ALL schedules with these files (use when uploading the full set)')],
              ['add', isAr ? 'إضافة دون حذف شيء' : 'Add without deleting anything']].map(([v, l]) => h('label', { key: v }, h('input', { type: 'radio', name: 'ttmode', checked: mode === v, onChange: () => setMode(v) }), ' ', l)),
-            hasClass && h('label', { style: { marginTop: 6 } }, h('input', { type: 'checkbox', checked: alsoTT, onChange: e => setAlsoTT(e.target.checked) }), ' ', isAr ? 'تحديث "الجداول الإلكترونية والفصول" أيضاً (روابط Zoom وفلاتر المعلمين)' : 'Also update "Online & Class Timetables" (Zoom names, duty filters) for the classes in these files'))),
+            h('div', { style: { marginTop: 6, fontSize: 12, color: '#0f766e', background: '#f0fdfa', padding: 8, borderRadius: 6 } }, online
+              ? (isAr ? 'ℹ️ يُحفظ في "الجداول الإلكترونية والفصول" فقط. جداول المعلمين وروابط Zoom لا تتغير.' : 'ℹ️ Saves to "Online & Class Timetables" only. Teachers Schedules and Zoom links are not changed.')
+              : (isAr ? 'ℹ️ يُحفظ في "جداول المعلمين" فقط. الجدول الإلكتروني لا يتغير (له استيراد خاص في صفحته).' : 'ℹ️ Saves to Teachers Schedules only. The online timetable is not changed (it has its own import on its page).')))),
         h('div', { className: 'mft' },
           h('button', { className: 'btn btng', onClick: () => setRes(null), disabled: !!busy }, isAr ? 'إلغاء' : 'Cancel'),
           h('button', { className: 'btn btnp', onClick: run, disabled: !!busy }, busy ? '⏳ ' + busy : (isAr ? '💾 حفظ' : '💾 Save'))))));
