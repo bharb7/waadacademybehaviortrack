@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>BehaviorTrack Pro</title>
+<title>BehaviorTrack Pro · v3.3</title>
 <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js"></script>
 <!-- Babel pre-compiled -->
@@ -3552,7 +3552,8 @@ function App() {
                 React.createElement("div", { className: "ui", style: { textAlign: 'center' } },
                     user.name,
                     React.createElement("br", null),
-                    React.createElement("span", { style: { opacity: 0.6, fontSize: 10 } }, roleLabel(data, user.role)))),
+                    React.createElement("span", { style: { opacity: 0.6, fontSize: 10 } }, roleLabel(data, user.role)),
+                    React.createElement("div", { title: 'Version of this index.html', style: { marginTop: 6, fontSize: 10, fontWeight: 700, color: '#86efac', letterSpacing: '0.3px' } }, 'v3.3 · 20 Dec 2026'))),
             NAV.filter(s => s.sec !== '__settings__').map(s => (React.createElement("div", { className: "nsec", key: s.sec },
                 React.createElement("div", { className: "nlbl" }, s.sec),
                 s.items.map(i => (React.createElement("div", { key: i.id, className: `nitem ${tab === i.id ? 'active' : ''}`, onClick: () => { setTab(i.id); closeNav(); } },
@@ -3605,7 +3606,7 @@ function App() {
                 tab === 'academic' && allowed('academic') && React.createElement(AcademicReports, { data: data, sv: sv, up: up, user: user, lang: lang, L: L }),
                 tab === 'classcheck' && allowed('classcheck') && React.createElement(ClassroomCheckQuick, { data: data, user: user, clsCols: clsCols, lang: lang }),
                 tab === 'teacherduties' && allowed('teacherduties') && React.createElement(TeacherDuties, { data: data, sv: sv, up: up, user: user, lang: lang, L: L }),
-                tab === 'teacherschedules' && React.createElement(TeachersSchedulesSection, { currentUser: user, lang: lang }),
+                tab === 'teacherschedules' && React.createElement(TeachersSchedulesSection, { currentUser: user, lang: lang, data: data }),
                 tab === 'teachertasks' && allowed('teachertasks') && React.createElement(TeacherTasks, { data: data, sv: sv, up: up, user: user, lang: lang, L: L }),
                 tab === 'library' && allowed('library') && React.createElement(Library, { data: data, sv: sv, up: up, user: user, lang: lang, L: L, setTab: setTab }),
                 tab === 'parentmessages' && allowed('parentmessages') && React.createElement(ParentMessages, { data: data, sv: sv, up: up, user: user, lang: lang, L: L }),
@@ -4536,7 +4537,7 @@ function Login({ form, setForm, onLogin }) {
                 React.createElement("input", { type: "password", placeholder: "", value: form.pin || '', onChange: e => setForm(f => (Object.assign(Object.assign({}, f), { pin: e.target.value }))), onKeyDown: e => e.key === 'Enter' && handle(), autoComplete: "current-password", style: { width: '100%' } })),
             err && React.createElement("div", { style: { color: '#dc2626', fontSize: 12, marginBottom: 10, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, padding: '6px 10px' } }, err),
             React.createElement("button", { className: "btn btnp", style: { width: '100%', opacity: loading ? 0.6 : 1 }, onClick: handle, disabled: loading }, loading ? 'Signing in…' : 'Sign In →'),
-            React.createElement("div", { style: { marginTop: 16, fontSize: 11, color: '#94a3b8', textAlign: 'center', lineHeight: 1.5 } }, "Sign in with your full name or your school email \u00B7 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0627\u0633\u0645 \u0623\u0648 \u0627\u0644\u0628\u0631\u064A\u062F"))));
+            React.createElement("div", { style: { marginTop: 16, fontSize: 11, color: '#94a3b8', textAlign: 'center', lineHeight: 1.5 } }, "Sign in with your full name or your school email \u00B7 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0627\u0633\u0645 \u0623\u0648 \u0627\u0644\u0628\u0631\u064A\u062F \u00B7 v3.3 · 20 Dec 2026"))));
 }
 function AUBar({ au, data }) {
     const now = Date.now();
@@ -8218,6 +8219,261 @@ function TDPositivesPlus({ data, teachers, user, isAr }) {
           h('button', { className: 'btn btng', onClick: () => setEd(null) }, isAr ? 'إلغاء' : 'Cancel'),
           h('button', { className: 'btn btnp', onClick: () => { if (save(ed, false)) setEd(null); } }, '💾 ', isAr ? 'حفظ التعديل' : 'Save changes')))),
     manage && h(TypeListManager, { data, configKey: 'teacherPositiveTypes', defaults: TPOS_TYPES, title: isAr ? 'تعديل أنواع التقدير' : 'Manage Recognition Types', isAr, hasPositive: false, onClose: () => setManage(false) }));
+}
+
+// ═════════════════════════════════════════ TIMETABLE PDF READER (v3.3)
+// Reads any class or teacher timetable PDF the way a person does: finds the day headings, splits the page into
+// day columns from where those headings actually are, pairs every start time with its end time inside each column
+// (so days with different bell times — e.g. Wednesday/Thursday — are read correctly), then reads the lines inside
+// each lesson box: subject, room and teacher (class PDF) or class, subject and room (teacher PDF).
+const HUB_DAYS = [
+  { k: 'sun', re: /^(sun(day)?|الأحد|الاحد)$/i }, { k: 'mon', re: /^(mon(day)?|الاثنين|الإثنين)$/i }, { k: 'tue', re: /^(tue(s(day)?)?|الثلاثاء)$/i },
+  { k: 'wed', re: /^(wed(nesday)?|الأربعاء|الاربعاء)$/i }, { k: 'thu', re: /^(thu(r(s(day)?)?)?|الخميس)$/i }, { k: 'sat', re: /^(sat(urday)?|السبت)$/i }, { k: 'fri', re: /^(fri(day)?|الجمعة)$/i },
+];
+const HUB_TIME_RE = /^(\d{1,2})[:.](\d{2})(\s*(am|pm))?$/i;
+const HUB_ROOM_RE = /(^|\s)(lab\s*\d*|lab\d+|court\s*\d*|library|hall|gym|room\s*\S+|stem|theat(er|re)|pool|field|masjid|mosque|auditorium|online|zoom)(\s|$)/i;
+const HUB_CLASS_RE = /^(g(rade)?\s?)?\d{1,2}\s?-?\s?[A-Z]{1,2}$/i;
+const hubTimeMin = s => { const m = String(s).trim().match(HUB_TIME_RE); if (!m) return null; let hh = +m[1]; const mm = +m[2];
+  if (m[4]) { if (/pm/i.test(m[4]) && hh < 12) hh += 12; if (/am/i.test(m[4]) && hh === 12) hh = 0; } else if (hh < 7) hh += 12; return hh * 60 + mm; };
+const hubMinHHMM = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+// items: [{ str, x, top, w, h }] for ONE page; nameOf(name) → official staff name (or the same string)
+function hubParseTimetablePage(items, nameOf) {
+  const it = items.map(o => Object.assign({}, o, { str: String(o.str || '').replace(/\s+/g, ' ').trim() })).filter(o => o.str);
+  const out = { entity: '', kind: '', entries: [], warnings: [] };
+  const heads = [];
+  it.forEach(o => { const d = HUB_DAYS.find(dd => dd.re.test(o.str)); if (d && !heads.some(h0 => h0.k === d.k)) heads.push({ k: d.k, cx: o.x + o.w / 2, top: o.top }); });
+  if (heads.length < 3) { out.warnings.push('day headings not found'); return out; }
+  heads.sort((a, b) => a.cx - b.cx);
+  const headTop = Math.min(...heads.map(h0 => h0.top));
+  const gap = (heads[heads.length - 1].cx - heads[0].cx) / (heads.length - 1);
+  const cols = heads.map((h0, i) => ({ k: h0.k, x0: i ? (heads[i - 1].cx + h0.cx) / 2 : h0.cx - gap / 2, x1: i < heads.length - 1 ? (h0.cx + heads[i + 1].cx) / 2 : h0.cx + gap / 2 }));
+  // title: the biggest text above the day headings, minus the school-year line
+  const above = it.filter(o => o.top < headTop - 4 && !/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(o.str));
+  const title = above.sort((a, b) => (b.h - a.h) || (a.top - b.top))[0];
+  let ent = title ? title.str : '';
+  ent = ent.replace(/\s*[-–]?\s*(prime\s+timetable.*|timetable|schedule)\s*$/i, '').replace(/\s*\(\d+\)\s*$/, '').replace(/\b(19|20)\d{2}\s*[-–/]\s*(19|20)?\d{2}\b/g, '').trim();
+  if (/\s[-–]\s|[-–]\s/.test(ent)) ent = ent.split(/\s*[-–]\s+|\s+[-–]\s*/).pop().trim();
+  out.entity = ent;
+  out.kind = HUB_CLASS_RE.test(ent) ? 'class' : 'teacher';
+  const labels = it.filter(o => /^p(eriod)?\s?\d{1,2}$/i.test(o.str) && o.x < cols[0].x0).map(o => ({ p: 'P' + o.str.replace(/\D/g, ''), top: o.top + o.h / 2 }));
+  const body = it.filter(o => o.top > headTop + 4);
+  cols.forEach(c => {
+    const inCol = body.filter(o => { const cx = o.x + o.w / 2; return cx >= c.x0 && cx < c.x1; });
+    const times = inCol.filter(o => hubTimeMin(o.str) != null);
+    // a day cell can hold parallel lessons side by side, each with its own times → cluster the times by x
+    const clusters = [];
+    times.slice().sort((a, b) => a.x - b.x).forEach(o => { const cl = clusters.find(c0 => Math.abs(c0.x - o.x) < 8); if (cl) cl.t.push(o); else clusters.push({ x: o.x, t: [o] }); });
+    const used = new Set();
+    const blocks = [];
+    clusters.forEach(cl => {
+      const ts = cl.t.sort((a, b) => a.top - b.top);
+      for (let i = 0; i < ts.length - 1; i++) {
+        const s = ts[i], e = ts[i + 1];
+        const sm = hubTimeMin(s.str), em = hubTimeMin(e.str);
+        if (!(em > sm && em - sm <= 180 && e.top - s.top > 2 && e.top - s.top < 160)) continue;
+        blocks.push({ s, e, sm, em, x0: cl.x - 6 }); i++;
+      }
+    });
+    blocks.forEach(b => {   // right edge = the next parallel lesson that overlaps in time, else the column edge
+      const right = blocks.filter(o => o !== b && o.x0 > b.x0 + 10 && o.s.top < b.e.top && o.e.top > b.s.top).map(o => o.x0);
+      b.x1 = right.length ? Math.min(...right) : c.x1 + 2;
+    });
+    blocks.sort((a, b) => a.s.top - b.s.top || a.x0 - b.x0).forEach(b => {
+      const { s, e, sm, em } = b;
+      const lines = inCol.filter(o => !used.has(o) && hubTimeMin(o.str) == null && o.x >= b.x0 && o.x < b.x1 && o.top >= s.top - 4 && o.top <= e.top + 4 && !/^(break|prayer|lunch|break\s*\d)$/i.test(o.str))
+        .sort((a, b2) => a.top - b2.top || a.x - b2.x);
+      lines.forEach(o => used.add(o));
+      if (!lines.length) return;
+      const txt = lines.map(o => o.str);
+      let subject = '', teacher = '', cls = '', room = '';
+      if (out.kind === 'class') {
+        const isSubj = x => !!hubSubject(x) || /\b(options?|tourism|perspectives|studies|quran|education|efl|esl|eal)\b/i.test(x);
+        const isRoom = x => HUB_ROOM_RE.test(x) && !nameOf(x, true);
+        // merge a name split over two lines ("Shujaat" / "Shah")
+        const ln = [];
+        txt.forEach((x, i) => {
+          const prev = ln[ln.length - 1];
+          if (i > 0 && prev && !/\s/.test(prev) && !/\s/.test(x) && !isSubj(prev) && !isSubj(x) && !isRoom(prev) && !isRoom(x) && /^[A-Z]/.test(prev) && /^[A-Z]/.test(x)) ln[ln.length - 1] = prev + ' ' + x;
+          else ln.push(x);
+        });
+        const subj = [], ppl = [], rooms = [];
+        ln.forEach((x, i) => {
+          if (nameOf(x, true)) ppl.push(nameOf(x));
+          else if (isRoom(x)) rooms.push(x);
+          else if (i === 0 || isSubj(x)) subj.push(x);
+          else ppl.push(nameOf(x));
+        });
+        subject = subj.join(' / ');
+        teacher = ppl.join(' / ');
+        room = rooms.join(', ');
+        cls = ent;
+      } else {
+        // class lines: "7B", "7B 7G", "10B (EFL)", "11G (Psy.) 11O (Psy.)"
+        const codesOf = x => (x.match(/\b(?:G(?:rade)?\s?)?\d{1,2}\s?[A-Z]{1,2}\b/g) || []).map(c0 => c0.replace(/^G(rade)?\s?/i, '').replace(/\s/g, ''));
+        const isClsLine = x => codesOf(x).length > 0 && !x.replace(/\b(?:G(?:rade)?\s?)?\d{1,2}\s?[A-Z]{1,2}\b/g, '').replace(/\([^)]*\)/g, '').replace(/[\s,\/&+]/g, '');
+        const clsL = txt.filter(isClsLine);
+        const rooms = txt.filter(x => !clsL.includes(x) && HUB_ROOM_RE.test(x));
+        cls = [...new Set(clsL.flatMap(codesOf))].join(' / ');
+        room = rooms.join(', ');
+        const groups = [...new Set(clsL.flatMap(x => (x.match(/\(([^)]*)\)/g) || []).map(g0 => g0.slice(1, -1).trim())))];
+        subject = txt.filter(x => !clsL.includes(x) && !rooms.includes(x)).join(' ') || groups.join(' / ');
+        if (groups.length && subject && !groups.some(g0 => subject.includes(g0))) subject += ` (${groups.join(' / ')})`;
+        teacher = nameOf(ent);
+      }
+      const mid = (s.top + e.top) / 2;
+      const inside = labels.filter(l => l.top >= s.top - 6 && l.top <= e.top + 6);
+      const near = labels.slice().sort((a, b) => Math.abs(a.top - mid) - Math.abs(b.top - mid))[0];
+      out.entries.push({ day: c.k, startMin: sm, endMin: em, subject, teacher, classGroup: cls, location: room, period: (inside[0] || near || {}).p || '' });
+    });
+  });
+  if (!out.entries.length) out.warnings.push('no lessons found');
+  return out;
+}
+// whole PDF (pdf.js document) → { pages:[{entity,kind,count,byDay}], entries, unknownNames }
+async function hubReadTimetablePdf(doc, data) {
+  const people = typeof hubOfficialPeople === 'function' ? hubOfficialPeople(data || {}) : [];
+  const exact = {}; people.forEach(p => { [p.name].concat(p.aliases || []).forEach(a => { if (a) exact[hubNorm(a)] = p.name; }); });
+  const unknown = new Set();
+  const nameOf = (n, test) => {
+    const s = String(n || '').trim(); if (!s) return test ? null : '';
+    if (exact[hubNorm(s)]) return exact[hubNorm(s)];
+    const m = people.length ? hubMatchPerson(s, people) : null;
+    if (m && m.person && m.score >= 3) return m.person.name;
+    if (test) return null;
+    unknown.add(s); return s;
+  };
+  const pages = [], entries = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const pg = await doc.getPage(p); const tc = await pg.getTextContent(); const vh = pg.view[3];
+    const items = tc.items.map(o => ({ str: o.str, x: o.transform[4], top: vh - o.transform[5] - (o.height || Math.abs(o.transform[3])), w: o.width, h: o.height || Math.abs(o.transform[3]) }));
+    const r = hubParseTimetablePage(items, nameOf);
+    const byDay = {}; r.entries.forEach(e => { byDay[e.day] = (byDay[e.day] || 0) + 1; });
+    pages.push({ page: p, entity: r.kind === 'teacher' ? nameOf(r.entity) : r.entity, kind: r.kind, count: r.entries.length, byDay, warnings: r.warnings });
+    r.entries.forEach(e => { e.kind = r.kind; entries.push(e); });
+  }
+  const seen = new Set();
+  const uniq = entries.filter(e => { const k = [e.day, e.startMin, e.endMin, hubNorm(e.classGroup), hubNorm(e.teacher), hubNorm(e.subject)].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+  return { pages, entries: uniq, unknownNames: [...unknown].sort() };
+}
+
+// ═════════════════════════════════════════ TEACHERS SCHEDULES ▸ Import PDF(s) (v3.3)
+const HUB_COLOUR = { B: 'Blue', G: 'Green', O: 'Orange', R: 'Red', P: 'Purple', Y: 'Yellow', W: 'White' };
+function TimetablePdfImport({ data, user, isAr, existing }) {
+  const h = React.createElement;
+  const [res, setRes] = React.useState(null);      // { files, pages, entries, unknown }
+  const [busy, setBusy] = React.useState('');
+  const [map, setMap] = React.useState({});
+  const [mode, setMode] = React.useState('smart');
+  const [alsoTT, setAlsoTT] = React.useState(true);
+  const people = hubOfficialPeople(data || {});
+  const onFiles = async e => {
+    const files = [...(e.target.files || [])]; e.target.value = '';
+    if (!files.length) return;
+    if (!window.pdfjsLib) { alert('pdf.js not loaded — check the internet connection'); return; }
+    try {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const all = { files: [], pages: [], entries: [], unknown: new Set() };
+      for (const f of files) {
+        setBusy(`${isAr ? 'قراءة' : 'Reading'} ${f.name}…`);
+        const doc = await window.pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+        const r = await hubReadTimetablePdf(doc, data);
+        all.files.push(f.name);
+        r.pages.forEach(pg => all.pages.push(Object.assign({ file: f.name }, pg)));
+        r.entries.forEach(x => all.entries.push(x));
+        r.unknownNames.forEach(n => all.unknown.add(n));
+      }
+      setMap({}); setRes(Object.assign(all, { unknown: [...all.unknown].sort() }));
+      setMode(all.pages.some(p0 => p0.kind === 'class') && all.pages.some(p0 => p0.kind === 'teacher') ? 'replace' : 'smart');
+    } catch (x) { alert((isAr ? 'تعذرت قراءة الملف: ' : 'Could not read the PDF: ') + (x.message || x)); }
+    setBusy('');
+  };
+  // one record per lesson × class × teacher (what the Teachers Schedules screen shows)
+  const buildAtoms = () => {
+    const fix = n => (map[n] || n);
+    const atoms = {}; const subj = {};
+    const key = (d, s, e2, c, tch) => [d, s, e2, String(c).toUpperCase(), hubNorm(tch)].join('|');
+    res.entries.forEach(x => {
+      const tchs = String(x.teacher || '').split(/\s*\/\s*/).filter(Boolean).map(fix);
+      const clss = String(x.classGroup || '').split(/\s*\/\s*/).filter(Boolean);
+      (clss.length ? clss : ['']).forEach(c0 => (tchs.length ? tchs : ['']).forEach(t0 => {
+        const k = key(x.day, x.startMin, x.endMin, c0, t0);
+        subj[k] = subj[k] || {}; subj[k][x.kind] = x.subject;
+        const prev = atoms[k];
+        atoms[k] = { teacher: t0, subject: '', classGroup: c0, location: (prev && prev.location) || x.location || '', day: x.day, startMin: x.startMin, endMin: x.endMin, period: (prev && prev.period) || x.period || '' };
+      }));
+    });
+    // subject: the class PDF's full name, unless it lists several option subjects — then the teacher PDF's own subject
+    Object.entries(atoms).forEach(([k, a]) => { const s0 = subj[k] || {}; a.subject = s0.class && !s0.class.includes(' / ') ? s0.class : (s0.teacher || s0.class || ''); });
+    return Object.values(atoms);
+  };
+  const run = async () => {
+    const atoms = buildAtoms();
+    const fileTeachers = new Set(atoms.map(a => hubNorm(a.teacher)).filter(Boolean));
+    const fileClasses = new Set(atoms.map(a => String(a.classGroup).toUpperCase()).filter(Boolean));
+    const stripYear = s => String(s || '').replace(/\s*\b(19|20)\d{2}\s*[-–/]\s*(19|20)?\d{2}\b/g, '').trim();
+    if (mode === 'replace' && !window.confirm(isAr ? 'سيتم حذف كل الجداول الحالية واستبدالها بهذه الملفات. متابعة؟' : 'This deletes ALL current schedules and replaces them with these files. Continue?')) return;
+    setBusy(isAr ? 'حفظ…' : 'Saving…');
+    const upd = {}; let removed = 0;
+    (existing || []).forEach(e0 => {
+      const hit = mode === 'replace' || (mode === 'smart' && (fileTeachers.has(hubNorm(stripYear(e0.teacher))) || fileClasses.has(String(e0.classGroup || '').toUpperCase())));
+      if (hit && e0.id) { upd[`teacherSchedules2/${e0.id}`] = null; removed++; }
+    });
+    atoms.forEach(a => { const id = 'pdf_' + hubHash([a.day, a.startMin, a.endMin, a.classGroup, a.teacher].join('|')); upd[`teacherSchedules2/${id}`] = { teacher: a.teacher, subject: a.subject, classGroup: a.classGroup, location: a.location, day: a.day, startMin: a.startMin, endMin: a.endMin, period: a.period, importedAt: Date.now(), source: 'pdf' }; });
+    let ttN = 0;
+    if (alsoTT) {   // Online & Class Timetable: one row per class lesson, co-teachers joined "A / B"
+      const byLesson = {};
+      atoms.filter(a => /^\d{1,2}[A-Z]{1,2}$/i.test(a.classGroup)).forEach(a => {
+        const k = [a.classGroup.toUpperCase(), a.day, a.startMin, a.endMin].join('|');
+        const L = byLesson[k] = byLesson[k] || { cls: a.classGroup.toUpperCase(), day: a.day, startMin: a.startMin, endMin: a.endMin, period: a.period, subjects: [], teachers: [], rooms: [] };
+        if (a.subject && !L.subjects.includes(a.subject)) L.subjects.push(a.subject);
+        if (a.teacher && !L.teachers.includes(a.teacher)) L.teachers.push(a.teacher);
+        if (a.location && !L.rooms.includes(a.location)) L.rooms.push(a.location);
+      });
+      const ttClasses = new Set(Object.values(byLesson).map(L => L.cls));
+      Object.entries(data.classTimetable || {}).forEach(([k, v]) => { if (v && ttClasses.has(String(v.cls).toUpperCase())) upd[`classTimetable/${k}`] = null; });
+      Object.values(byLesson).forEach(L => {
+        const id = 'pdf_' + hubHash([L.cls, L.day, L.startMin].join('|'));
+        const letter = L.cls.replace(/^\d+/, '');
+        upd[`classTimetable/${id}`] = { cls: L.cls, grade: parseInt(L.cls), section: HUB_COLOUR[letter[0]] || letter, day: L.day[0].toUpperCase() + L.day.slice(1), period: L.period, start: hubMinHHMM(L.startMin), end: hubMinHHMM(L.endMin),
+          subject: L.subjects.join(' / '), teacher: L.teachers.join(' / '), room: L.rooms.join(', '), source: 'pdf', updatedBy: (user && user.name) || '', updatedAt: Date.now() };
+        ttN++;
+      });
+    }
+    await hubWrite(upd, (a, b) => setBusy(`${isAr ? 'حفظ' : 'Saving'} ${a}/${b}`));
+    setBusy(''); setRes(null);
+    alert(`✅ ${atoms.length} ${isAr ? 'حصة محفوظة' : 'lessons saved'}${removed ? ` · ${removed} ${isAr ? 'قديمة استُبدلت' : 'old entries replaced'}` : ''}${alsoTT ? ` · ${ttN} ${isAr ? 'حصة في جدول الفصول' : 'class-timetable lessons'}` : ''}`);
+  };
+  const D = ['sun', 'mon', 'tue', 'wed', 'thu'];
+  const hasClass = res && res.pages.some(p0 => p0.kind === 'class');
+  return h('span', null,
+    h('label', { style: { padding: '7px 14px', background: '#16a34a', color: '#fff', borderRadius: 8, cursor: 'pointer', fontWeight: 600, fontSize: 13, display: 'inline-block' } },
+      busy && !res ? '⏳ ' + busy : (isAr ? '📤 استيراد PDF (ملف أو أكثر)' : '📤 Import PDF(s)'),
+      h('input', { type: 'file', accept: '.pdf', multiple: true, style: { display: 'none' }, onChange: onFiles, disabled: !!busy })),
+    res && h('div', { className: 'mov', onClick: e => { if (e.target === e.currentTarget && !busy) setRes(null); } },
+      h('div', { className: 'modal', style: { maxWidth: 860, width: '96%' } },
+        h('div', { className: 'mhd' }, h('h3', null, '📥 ', isAr ? 'مراجعة الجداول قبل الحفظ' : 'Check the timetables before saving'), h('button', { className: 'btn btng bxs', onClick: () => setRes(null) }, '✕')),
+        h('div', { className: 'mbd', style: { maxHeight: '70vh', overflowY: 'auto' } },
+          h('div', { style: { fontSize: 13, marginBottom: 8 } }, h('b', null, res.files.join(', ')), ` — ${res.pages.length} ${isAr ? 'صفحة' : 'pages'} · ${res.entries.length} ${isAr ? 'حصة' : 'lessons'}`),
+          h('table', { className: 'tbl', style: { fontSize: 12 } },
+            h('thead', null, h('tr', null, [isAr ? 'صفحة' : 'Page', isAr ? 'الاسم' : 'Name', isAr ? 'النوع' : 'Type', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', isAr ? 'المجموع' : 'Total'].map(x => h('th', { key: x }, x)))),
+            h('tbody', null, res.pages.map((p0, i) => { const max = Math.max(0, ...D.map(d => p0.byDay[d] || 0));
+              return h('tr', { key: i, style: { background: p0.count ? undefined : '#fef2f2' } }, h('td', null, p0.page), h('td', null, h('b', null, p0.entity || '?')), h('td', null, p0.kind === 'class' ? (isAr ? 'فصل' : 'Class') : (isAr ? 'معلم' : 'Teacher')),
+                D.map(d => h('td', { key: d, style: { textAlign: 'center', color: !p0.byDay[d] && max ? '#b45309' : undefined, fontWeight: !p0.byDay[d] && max ? 700 : 400 } }, p0.byDay[d] || 0)),
+                h('td', { style: { textAlign: 'center', fontWeight: 700 } }, p0.count, p0.warnings.length ? h('span', { style: { color: '#b91c1c' } }, ' ⚠️ ' + p0.warnings.join('; ')) : null)); }))),
+          h('div', { style: { fontSize: 11, color: '#64748b', margin: '4px 0 10px' } }, isAr ? 'الأرقام البرتقالية = يوم بلا حصص في هذه الصفحة (تأكد أنه صحيح).' : 'Orange 0 = a day with no lessons on that page (check it is right, e.g. a part-time teacher).'),
+          res.unknown.length > 0 && h('div', { className: 'card', style: { padding: 10, background: '#fff7ed', marginBottom: 10 } },
+            h('b', null, '👥 ', isAr ? 'أسماء غير موجودة في قائمة الموظفين — وحّدها:' : 'Names not in the staff list — unify them:'),
+            res.unknown.map(n => h('div', { key: n, style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } }, h('span', { style: { minWidth: 160 } }, n), '→',
+              h('select', { value: map[n] || '', onChange: e => setMap(Object.assign({}, map, { [n]: e.target.value })) }, h('option', { value: '' }, isAr ? 'اتركه كما هو' : 'Keep as written'), people.map(pp => h('option', { key: pp.id, value: pp.name }, pp.name)))))),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 } },
+            h('b', null, isAr ? 'طريقة الحفظ' : 'How to save'),
+            [['smart', isAr ? 'تحديث المعلمين والفصول الموجودين في هذه الملفات فقط (موصى به)' : 'Update only the teachers and classes in these files (recommended)'],
+             ['replace', isAr ? 'استبدال كل الجداول بهذه الملفات' : 'Replace ALL schedules with these files (use when uploading the full set)'],
+             ['add', isAr ? 'إضافة دون حذف شيء' : 'Add without deleting anything']].map(([v, l]) => h('label', { key: v }, h('input', { type: 'radio', name: 'ttmode', checked: mode === v, onChange: () => setMode(v) }), ' ', l)),
+            hasClass && h('label', { style: { marginTop: 6 } }, h('input', { type: 'checkbox', checked: alsoTT, onChange: e => setAlsoTT(e.target.checked) }), ' ', isAr ? 'تحديث "الجداول الإلكترونية والفصول" أيضاً (روابط Zoom وفلاتر المعلمين)' : 'Also update "Online & Class Timetables" (Zoom names, duty filters) for the classes in these files'))),
+        h('div', { className: 'mft' },
+          h('button', { className: 'btn btng', onClick: () => setRes(null), disabled: !!busy }, isAr ? 'إلغاء' : 'Cancel'),
+          h('button', { className: 'btn btnp', onClick: run, disabled: !!busy }, busy ? '⏳ ' + busy : (isAr ? '💾 حفظ' : '💾 Save'))))));
 }
 
 // ═════════════════════════════════════════ CLASSROOM CHECK — quick layout (v3.1)
@@ -14693,7 +14949,7 @@ function HSFollowUp({ data, sv, up, user, houses, lang, L }) {
             })())));
 }
 // ══════════════════ TEACHERS SCHEDULES SECTION ══════════════════
-const TeachersSchedulesSection = ({ currentUser, lang }) => {
+const TeachersSchedulesSection = ({ currentUser, lang, data }) => {
   const DAY_KEYS = ['sun','mon','tue','wed','thu'];
   const DAYS_EN  = ['Sunday','Monday','Tuesday','Wednesday','Thursday'];
   const DAY_SHT  = ['Sun','Mon','Tue','Wed','Thu'];
@@ -15000,10 +15256,7 @@ const TeachersSchedulesSection = ({ currentUser, lang }) => {
           selected?`${view==='teacher'?'👤':'🏫'} ${selected}`:(isAr?'📅 جداول المعلمين':'📅 Teachers Schedules')
         ),
         isAdmin&&R('button',{style:s_btn('#1a73e8'),onClick:()=>{setShowAdd(true);setEditItem(null);}},isAr?'+ إضافة حصة':'+ Add Slot'),
-        isAdmin&&R('label',{style:{...s_btn('#16a34a'),cursor:'pointer'}},
-          isAr?'📤 استيراد PDF':'📤 Import PDF',
-          R('input',{type:'file',accept:'.pdf',style:{display:'none'},onChange:handlePDF,disabled:busy})
-        ),
+        isAdmin&&R(TimetablePdfImport,{data:data||{},user:currentUser,isAr:isAr,existing:entries}),
         isAdmin&&R('button',{style:s_btn('#6366f1'),onClick:()=>setShowPaste(!showPaste)},isAr?'📋 لصق نص':'📋 Paste Text'),
         isAdmin&&entries.length>0&&R('button',{style:{...s_ghost,color:'#dc2626',background:'#fee2e2',border:'1px solid #fca5a5'},onClick:clearAll},isAr?'🗑 حذف الكل':'🗑 Clear All')
       ),
